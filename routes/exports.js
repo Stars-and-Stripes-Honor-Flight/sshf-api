@@ -1,4 +1,9 @@
 import { dbFetch, DatabaseSessionError, stableDatabaseError } from '../utils/db.js';
+import {
+    formatFlightCsv,
+    formatCallCenterFollowupCsv,
+    formatTourLeadCsv
+} from '../models/export_csv.js';
 
 const dbUrl = process.env.DB_URL;
 const dbName = process.env.DB_NAME;
@@ -36,14 +41,14 @@ async function getResponseErrorMessage(response, fallbackMessage) {
     }
 }
 
-async function proxyCsvExport(req, res, options) {
+async function viewCsvExport(req, res, options) {
     const {
-        listName,
         viewName,
         startkey,
         endkey,
         fileName,
         fallbackErrorMessage,
+        formatRows,
         extraParams = {}
     } = options;
 
@@ -53,11 +58,11 @@ async function proxyCsvExport(req, res, options) {
             params.set(key, String(value));
         }
 
-        const url = `${dbUrl}/${dbName}/_design/basic/_list/${listName}/${viewName}?${params.toString()}`;
+        const url = `${dbUrl}/${dbName}/_design/basic/_view/${viewName}?${params.toString()}`;
 
         const response = await dbFetch(req, url, {
             headers: {
-                Accept: 'text/csv'
+                Accept: 'application/json'
             }
         });
 
@@ -66,7 +71,9 @@ async function proxyCsvExport(req, res, options) {
             throw new Error(message);
         }
 
-        const csv = await response.text();
+        const data = await response.json();
+        const rows = Array.isArray(data.rows) ? data.rows : [];
+        const csv = formatRows(rows);
         res.setHeader('Content-Type', 'text/csv');
         res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
         res.send(csv);
@@ -87,8 +94,7 @@ async function proxyCsvExport(req, res, options) {
  *   get:
  *     summary: Export flight roster data as CSV
  *     description: |
- *       Proxies the CouchDB `flight-csv` list export and returns a CSV file.
- *       This export accepts a flight name and an optional role filter.
+ *       Returns a flight roster CSV for the selected flight and optional role filter.
  *       The response is served as a downloadable CSV attachment.
  *     tags: [Exports]
  *     security:
@@ -152,13 +158,13 @@ export async function exportFlightCsv(req, res) {
     }
 
     const range = FLIGHT_FILTER_RANGES[filter];
-    return proxyCsvExport(req, res, {
-        listName: 'flight-csv',
+    return viewCsvExport(req, res, {
         viewName: 'active_by_flight',
         startkey: [flightName, ...range.startkey],
         endkey: [flightName, ...range.endkey],
         fileName: 'FlightInfo.csv',
-        fallbackErrorMessage: 'Failed to retrieve flight export'
+        fallbackErrorMessage: 'Failed to retrieve flight export',
+        formatRows: formatFlightCsv
     });
 }
 
@@ -168,8 +174,7 @@ export async function exportFlightCsv(req, res) {
  *   get:
  *     summary: Export call center follow-up list as CSV
  *     description: |
- *       Proxies the CouchDB `callcenterfollowup-csv` list export and returns
- *       a CSV file for the selected flight.
+ *       Returns a call center follow-up CSV for the selected flight.
  *     tags: [Exports]
  *     security:
  *       - GoogleAuth: []
@@ -218,13 +223,13 @@ export async function exportCallCenterFollowUpCsv(req, res) {
         return res.status(400).json({ error: 'flightName parameter is required' });
     }
 
-    return proxyCsvExport(req, res, {
-        listName: 'callcenterfollowup-csv',
+    return viewCsvExport(req, res, {
         viewName: 'active_by_flight',
         startkey: [flightName, 'a'],
         endkey: [flightName, 'Z'],
         fileName: 'CallCenterFollowUp.csv',
-        fallbackErrorMessage: 'Failed to retrieve call center follow-up export'
+        fallbackErrorMessage: 'Failed to retrieve call center follow-up export',
+        formatRows: formatCallCenterFollowupCsv
     });
 }
 
@@ -234,8 +239,7 @@ export async function exportCallCenterFollowUpCsv(req, res) {
  *   get:
  *     summary: Export tour lead data as CSV
  *     description: |
- *       Proxies the CouchDB `tourlead-csv` list export and returns
- *       a CSV file for the selected flight.
+ *       Returns a tour lead CSV for the selected flight.
  *     tags: [Exports]
  *     security:
  *       - GoogleAuth: []
@@ -284,13 +288,13 @@ export async function exportTourLeadCsv(req, res) {
         return res.status(400).json({ error: 'flightName parameter is required' });
     }
 
-    return proxyCsvExport(req, res, {
-        listName: 'tourlead-csv',
+    return viewCsvExport(req, res, {
         viewName: 'flight_pairings',
         startkey: [flightName],
         endkey: [`${flightName}Z`],
         fileName: 'TourLead.csv',
         fallbackErrorMessage: 'Failed to retrieve tour lead export',
+        formatRows: formatTourLeadCsv,
         extraParams: {
             descending: false
         }

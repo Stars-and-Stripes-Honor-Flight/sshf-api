@@ -129,8 +129,7 @@ export function buildDesignDoc(
 ) {
     inspectRoot(sourceDir, fs, pathImpl);
     const views = readViews(sourceDir, fs, pathImpl);
-    const listsRequired = design !== 'hf-app-review';
-    const lists = readLists(sourceDir, fs, pathImpl, { required: listsRequired });
+    const lists = readLists(sourceDir, fs, pathImpl, { required: false });
     const doc = {
         _id: designDocId(design),
         language: 'javascript',
