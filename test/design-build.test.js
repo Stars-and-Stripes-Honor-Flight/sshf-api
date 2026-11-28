@@ -16,10 +16,14 @@
  * Folder layout (only these entries; anything else is INVALID_SOURCE):
  *   <sourceDir>/views/<viewName>/map.js          required, non-empty
  *   <sourceDir>/views/<viewName>/reduce.js       optional, non-empty when present
- *   <sourceDir>/lists/<listName>.js              required, at least one, non-empty
+ *   <sourceDir>/lists/<listName>.js              optional directory
+ *     missing lists/ is valid and the document has no lists key
+ *     an empty lists/ directory is INVALID_SOURCE
+ *     when the directory has files, each non-empty list is included
  *
- * The returned document is exactly:
- *   { _id: '_design/basic', language: 'javascript', views, lists }
+ * The returned document is:
+ *   { _id: '_design/basic', language: 'javascript', views }
+ *   and lists, only when lists/ exists and is non-empty
  * View and list sources are normalized (CR LF and lone CR to LF), then trimmed
  * the way couchapp 0.7.5 push does (str.strip). Interior whitespace is kept.
  * A map-only view has no reduce property.
@@ -218,7 +222,8 @@ describe('buildDesignDoc', () => {
                 'lists/flight-csv.js': LIST_LF
             }, 'views'],
             [{
-                'views/flights/map.js': MAP_LF
+                'views/flights/map.js': MAP_LF,
+                'lists/': ''
             }, 'lists'],
             [{
                 'views/flights/reduce.js': REDUCE_LF,
@@ -274,6 +279,20 @@ describe('buildDesignDoc', () => {
             'lists/flight-csv.js': LIST_LF
         });
         expectInvalid(buildDesignDoc, path.posix.join(root, 'missing'), absent, path.posix);
+    });
+
+    it('omits lists on _design/basic when the lists directory is missing', async () => {
+        const viewsOnly = { 'views/flights/map.js': MAP_LF };
+        const { doc: linux } = await buildFrom(posixRoot, path.posix, viewsOnly);
+        const { doc: windows } = await buildFrom(winRoot, path.win32, viewsOnly);
+        const expected = {
+            _id: '_design/basic',
+            language: 'javascript',
+            views: { flights: { map: couchappSource(MAP_LF) } }
+        };
+        expect(linux).to.deep.equal(expected);
+        expect(windows).to.deep.equal(linux);
+        expect(linux).to.not.have.property('lists');
     });
 
     it('reports kept when live matches couchapp-pushed text and the file only adds a trailing newline', async () => {
