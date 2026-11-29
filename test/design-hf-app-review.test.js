@@ -1,11 +1,14 @@
 /**
  * Behavioral contract for _design/hf-app-review (issue #168).
- * Basic stays covered by test/design-*.test.js and must not change.
+ * Basic stays covered by test/design-*.test.js. A missing lists/ directory is
+ * valid for basic, the same as hf-app-review. An empty lists/ directory is not.
  *
  * scripts/design/build.mjs
  *   buildDesignDoc(sourceDir, { fs, pathImpl, design } = {})
  *   design omitted or 'basic':
- *     _id is _design/basic, lists are required, same INVALID_SOURCE rules
+ *     _id is _design/basic
+ *     a missing lists/ directory is valid and the document has no lists key
+ *     an empty lists/ directory is still INVALID_SOURCE
  *   design 'hf-app-review':
  *     _id is _design/hf-app-review
  *     a missing lists/ directory is valid and the document has no lists key
@@ -400,7 +403,7 @@ describe('hf-app-review design deploy', () => {
         const posixRoot = '/home/steve/Repos/sshf-api/couchdb/design/hf-app-review';
         const winRoot = 'C:\\Users\\steve\\Repos\\sshf-api\\couchdb\\design\\hf-app-review';
 
-        it('still requires lists for basic and still rejects couchapp leftovers', async () => {
+        it('keeps list files on basic when present and still rejects couchapp leftovers', async () => {
             const { buildDesignDoc, DESIGN_DOC_ID } = await loadBuild();
             expect(DESIGN_DOC_ID).to.equal('_design/basic');
             const withLists = {
@@ -415,7 +418,10 @@ describe('hf-app-review design deploy', () => {
             expectInvalid(
                 buildDesignDoc,
                 posixRoot,
-                memoryFs(posixRoot, path.posix, { 'views/flights/map.js': MAP_OLD }),
+                memoryFs(posixRoot, path.posix, {
+                    'views/flights/map.js': MAP_OLD,
+                    'lists/': ''
+                }),
                 path.posix,
                 'basic',
                 'lists'
@@ -453,6 +459,22 @@ describe('hf-app-review design deploy', () => {
                 'hf-app-review',
                 'validate_doc_update.js'
             );
+        });
+
+        it('builds a views-only _design/basic document when lists/ is missing', async () => {
+            const { buildDesignDoc } = await loadBuild();
+            const files = { 'views/flights/map.js': MAP_OLD };
+            const doc = buildDesignDoc(posixRoot, {
+                fs: memoryFs(posixRoot, path.posix, files),
+                pathImpl: path.posix,
+                design: 'basic'
+            });
+            expect(doc).to.deep.equal({
+                _id: '_design/basic',
+                language: 'javascript',
+                views: { flights: { map: couchappText(MAP_OLD) } }
+            });
+            expect(doc).to.not.have.property('lists');
         });
 
         it('builds a views-only _design/hf-app-review document with no lists key', async () => {

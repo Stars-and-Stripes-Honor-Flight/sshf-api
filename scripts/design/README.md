@@ -1,6 +1,8 @@
 # CouchDB design document deploy
 
-Design document sources live under `couchdb/design/basic/` (`_design/basic`) and `couchdb/design/hf-app-review/` (`_design/hf-app-review`, `new_apps` view). Each view is `views/<name>/map.js` with an optional `reduce.js`. Each list is `lists/<name>.js` (required for `basic`; optional for `hf-app-review` — a missing `lists/` folder is fine, an empty one is not).
+Design document sources live under `couchdb/design/basic/` (`_design/basic`) and `couchdb/design/hf-app-review/` (`_design/hf-app-review`, `new_apps` view). Each view is `views/<name>/map.js` with an optional `reduce.js`. `_design/basic` has no list functions; CSV exports are built in the API (`models/export_csv.js`). For both designs, a missing `lists/` folder is fine; an empty `lists/` folder is not.
+
+When removing lists from a live `_design/basic`, deploy the API that formats CSVs in Node first, then run `npm run deploy-design -- --apply`. Dropping list keys from the design doc does not rebuild view indexes.
 
 Deploy with:
 
@@ -38,6 +40,6 @@ Production apply (`--env prd --apply`) asks you to type the **database name** to
 
 Before a replace, the full live design document (including attachment bytes) is written under `maintenance-backups/` as `deploy-design-basic-<timestamp>.json` or `deploy-design-hf-app-review-<timestamp>.json`, using the same shape as maintenance runner backups.
 
-## Editing views and lists
+## Editing views
 
-After you change `map.js`, `reduce.js`, or a list file, run a dry run, then apply when the diff looks right. **Changing a view rebuilds its index** in CouchDB; allow time for the index to catch up after deploy. The `waitlist_veterans` and `waitlist_veterans_active` views order veterans in four tiers (WWII, Korea, Vietnam, then all others by application date); deploying changes to those maps requires a full view reindex before flight loading or the Waitlist page reflect the new order.
+After you change `map.js` or `reduce.js`, run a dry run, then apply when the diff looks right. **Changing a view rebuilds its index** in CouchDB; allow time for the index to catch up after deploy. The `waitlist_veterans` and `waitlist_veterans_active` views order veterans in four tiers (WWII, Korea, Vietnam, then all others by application date); deploying changes to those maps requires a full view reindex before flight loading or the Waitlist page reflect the new order.

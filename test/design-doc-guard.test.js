@@ -1,17 +1,19 @@
 /**
  * Guards the repo copy of _design/basic (issue #165).
  *
- * The discovery test reads production code and stays green. The folder test
- * is red until the implementer seeds couchdb/design/basic/ from
- * https://github.com/shmakes/hf-basic master with only the views and lists
- * sshf-api still references. Do not copy unused hf-basic views (for example
- * admin_duplicates) or lists (for example accommodations-csv). None of the
- * referenced views have a reduce.js on hf-basic master; reduce.js is allowed
- * only as an optional sibling of map.js.
+ * The discovery test reads production code. Issue #166 removes CouchDB lists
+ * from _design/basic, so REQUIRED_LISTS is empty: production code must not
+ * reference a basic list. The folder test allows lists/ only while production
+ * still names a list, and otherwise rejects leftover list files. The built
+ * document from couchdb/design/basic has no lists key. The old list functions
+ * stay frozen in test/fixtures/couchdb-lists/. Do not copy unused hf-basic
+ * views (for example admin_duplicates) or lists (for example
+ * accommodations-csv). None of the referenced views have a reduce.js on
+ * hf-basic master; reduce.js is allowed only as an optional sibling of map.js.
  *
- * This file does not import the deploy modules. It checks the tree directly:
+ * This file checks the tree directly and builds the basic design document:
  *   couchdb/design/basic/views/<view>/map.js
- *   couchdb/design/basic/lists/<list>.js
+ *   couchdb/design/basic/lists/   absent once production references no lists
  * and nothing else at the top of that folder.
  *
  * A second guard covers _design/hf-app-review (issue #168). new_apps is not a
@@ -23,6 +25,7 @@ import { expect } from 'chai';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildDesignDoc } from '../scripts/design/build.mjs';
 import { RecentActivityRequest } from '../models/recent_activity_request.js';
 import { SearchRequest } from '../models/search_request.js';
 import { UnpairedVeteranRequest } from '../models/unpaired_veteran_request.js';
@@ -52,11 +55,7 @@ const REQUIRED_VIEWS = [
     'waitlist_veterans_active'
 ];
 
-const REQUIRED_LISTS = [
-    'callcenterfollowup-csv',
-    'flight-csv',
-    'tourlead-csv'
-];
+const REQUIRED_LISTS = [];
 
 function sorted(values) {
     return [...values].sort();
@@ -170,7 +169,7 @@ describe('design doc reference guard', () => {
             if (!top.includes('views')) {
                 problems.push(`missing directory ${join(designRoot, 'views')}`);
             }
-            if (!top.includes('lists')) {
+            if (lists.length > 0 && !top.includes('lists')) {
                 problems.push(`missing directory ${join(designRoot, 'lists')}`);
             }
         }
@@ -219,6 +218,15 @@ describe('design doc reference guard', () => {
         }
 
         expect(problems, problems.join('\n')).to.deep.equal([]);
+    });
+
+    it('builds _design/basic with views and no lists key', () => {
+        const doc = buildDesignDoc(designRoot);
+        expect(doc._id).to.equal('_design/basic');
+        expect(doc.language).to.equal('javascript');
+        expect(doc.views).to.have.property('active_by_flight');
+        expect(doc.views).to.have.property('flight_pairings');
+        expect(Object.keys(doc).sort()).to.deep.equal(['_id', 'language', 'views']);
     });
 });
 
