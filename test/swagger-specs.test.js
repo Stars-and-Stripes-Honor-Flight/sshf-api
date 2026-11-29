@@ -463,4 +463,63 @@ describe('OpenAPI spec generation', () => {
         expect(waitlist, 'missing GET /waitlist').to.be.an('object');
         expectFourTierWaitlistWording(waitlist.description, 'GET /waitlist');
     });
+
+    it('documents the report routes, ReportCatalog, ReportResult, and optional Flight.stops', () => {
+        const list = specs.paths['/reports']?.get;
+        const run = specs.paths['/reports/{id}']?.get;
+        expect(list, 'missing GET /reports').to.be.an('object');
+        expect(run, 'missing GET /reports/{id}').to.be.an('object');
+        expect(list['x-required-permission']).to.equal('exports:read');
+        expect(run['x-required-permission']).to.equal('exports:read');
+        expect(list.security).to.deep.equal([{ GoogleAuth: [] }]);
+        expect(run.security).to.deep.equal([{ GoogleAuth: [] }]);
+        expect(Object.keys(list.responses).sort()).to.deep.equal(['200', '401', '403']);
+        expect(Object.keys(run.responses).sort()).to.deep.equal([
+            '200', '400', '401', '403', '404', '500', '503'
+        ]);
+
+        const flightId = (run.parameters || []).find((parameter) => (
+            parameter.in === 'query' && parameter.name === 'flightId'
+        ));
+        expect(flightId, 'flightId query param').to.be.an('object');
+        expect(flightId.required).to.equal(true);
+        expect(flightId.schema.type).to.equal('string');
+        expect(list.responses['200'].content['application/json'].schema.$ref)
+            .to.equal('#/components/schemas/ReportCatalog');
+        expect(run.responses['200'].content['application/json'].schema.$ref)
+            .to.equal('#/components/schemas/ReportResult');
+
+        const catalog = specs.components?.schemas?.ReportCatalog;
+        const result = specs.components?.schemas?.ReportResult;
+        expect(catalog, 'missing ReportCatalog schema').to.be.an('object');
+        expect(result, 'missing ReportResult schema').to.be.an('object');
+        expect(catalog.type).to.equal('object');
+        expect(result.type).to.equal('object');
+        expect(catalog.properties.reports.type).to.equal('array');
+        expect(catalog.properties.reports.items.properties).to.include.keys('id', 'title', 'params');
+        expect(result.properties).to.include.keys('report', 'params', 'warnings', 'sections');
+        expect(result.properties.warnings.type).to.equal('array');
+        expect(result.properties.warnings.items.type).to.equal('string');
+        expect(result.properties.sections.type).to.equal('array');
+        expect(result.properties.sections.items.properties).to.include.keys(
+            'id', 'title', 'group', 'columns', 'rows'
+        );
+
+        const flight = specs.components.schemas.Flight;
+        expect(flight.required || []).to.not.include('stops');
+        const stops = flight.properties.stops;
+        expect(stops, 'Flight.stops').to.be.an('object');
+        expect(stops.type).to.equal('object');
+        expect(stops.properties.alpha.type).to.equal('array');
+        expect(stops.properties.alpha.items.type).to.equal('string');
+        expect(stops.properties.bravo.type).to.equal('array');
+        expect(stops.properties.bravo.items.type).to.equal('string');
+        const description = [
+            stops.description,
+            stops.properties.alpha?.description,
+            stops.properties.bravo?.description
+        ].filter(Boolean).join(' ');
+        expect(description).to.match(/Tour Lead/);
+        expect(description).to.include('$');
+    });
 });

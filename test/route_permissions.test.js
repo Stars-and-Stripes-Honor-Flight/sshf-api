@@ -200,6 +200,8 @@ describe('Phase 3 route permissions', () => {
                     }
                 });
                 const dataRoutes = mounted.filter((route) => route.key !== 'GET /openapi.json');
+                // GET /reports and GET /reports/:id are specified but not mounted yet.
+                // Mounting them in the implementation phase makes this 67.
                 expect(dataRoutes).to.have.length(65);
                 for (const route of dataRoutes) {
                     expect(['authenticate', 'authenticateIntake'], route.key).to.include(route.name);
@@ -469,6 +471,76 @@ describe('Phase 3 route permissions', () => {
             expect(route.stack[2].handle).to.equal(dbSession);
             expect(route.stack[3].handle).to.equal(reviewDbSession);
             expect(route.stack[4].handle.name).to.equal('listPossibleMatches');
+        });
+    });
+
+    describe('GET /reports', () => {
+        const originalDevOverride = process.env.AUTHZ_DEV_OVERRIDE_ROLES;
+
+        beforeEach(() => {
+            delete process.env.K_SERVICE;
+            delete process.env.AUTHZ_DEV_OVERRIDE_ROLES;
+            Object.assign(process.env, ROLE_ENV);
+        });
+
+        afterEach(() => {
+            if (originalDevOverride === undefined) {
+                delete process.env.AUTHZ_DEV_OVERRIDE_ROLES;
+            } else {
+                process.env.AUTHZ_DEV_OVERRIDE_ROLES = originalDevOverride;
+            }
+        });
+
+        it('requires exports:read for GET /reports and GET /reports/:id', () => {
+            expect(ROUTE_PERMISSIONS['GET /reports']).to.deep.equal(['exports:read']);
+            expect(ROUTE_PERMISSIONS['GET /reports/:id']).to.deep.equal(['exports:read']);
+        });
+
+        it('lets READ pass on both report routes and rejects a MEDICAL-only user', () => {
+            for (const key of ['GET /reports', 'GET /reports/:id']) {
+                const route = listRoutes().find((item) => item.key === key);
+                expect(route, `${key} is mounted`).to.exist;
+
+                const allowed = invokeGate(route, userFor(['READ']));
+                expect(allowed.nextCalled, key).to.equal(true);
+                expect(allowed.res.statusCode, key).to.equal(null);
+
+                const denied = invokeGate(route, userFor(['MEDICAL']));
+                expect(denied.nextCalled, key).to.equal(false);
+                expect(denied.res.statusCode, key).to.equal(403);
+                expect(denied.res.body, key).to.deep.equal({
+                    message: 'Forbidden: requires permission exports:read',
+                    requiredPermission: 'exports:read'
+                });
+            }
+        });
+
+        it('mounts the list without a database session and the run route with dbSession after the export routes', () => {
+            const routes = listRoutes();
+            const keys = routes.map((item) => item.key);
+            const list = routes.find((item) => item.key === 'GET /reports');
+            const run = routes.find((item) => item.key === 'GET /reports/:id');
+            expect(list, 'GET /reports is mounted').to.exist;
+            expect(run, 'GET /reports/:id is mounted').to.exist;
+            expect(keys.indexOf('GET /reports')).to.be.above(keys.indexOf('GET /exports/tourlead'));
+            expect(keys.indexOf('GET /reports/:id')).to.be.above(keys.indexOf('GET /reports'));
+
+            expect(list.stack.map((layer) => layer.handle.name)).to.deep.equal([
+                'authenticate',
+                'requirePermission',
+                'listReports'
+            ]);
+            expect(list.stack.some((layer) => layer.handle === dbSession)).to.equal(false);
+            expect(list.stack[1].handle.requiredPermissions).to.deep.equal(['exports:read']);
+
+            expect(run.stack.map((layer) => layer.handle.name)).to.deep.equal([
+                'authenticate',
+                'requirePermission',
+                'session',
+                'runReport'
+            ]);
+            expect(run.stack[2].handle).to.equal(dbSession);
+            expect(run.stack[1].handle.requiredPermissions).to.deep.equal(['exports:read']);
         });
     });
 });
