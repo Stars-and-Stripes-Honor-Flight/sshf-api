@@ -147,7 +147,9 @@ const definition = {
       'GenericDocumentWrite',
       'UserPermissions',
       'FlightStatusBulkResult',
-      'FutureStatusActivateRequest'
+      'FutureStatusActivateRequest',
+      'ReportCatalog',
+      'ReportResult'
     )
   },
   security: [

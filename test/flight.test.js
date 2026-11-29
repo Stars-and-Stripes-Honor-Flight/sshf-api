@@ -263,5 +263,105 @@ describe('Flight Model', () => {
             expect(flight.metadata.created_at).to.equal('2023-01-01T12:00:00Z');
         });
     });
+
+    describe('stops', () => {
+        it('defaults omitted stops to empty alpha and bravo lists and writes them in toJSON', () => {
+            const flight = new Flight(baseSampleData);
+            expect(flight.stops, 'omitted stops').to.deep.equal({ alpha: [], bravo: [] });
+            expect(flight.toJSON().stops).to.deep.equal({ alpha: [], bravo: [] });
+        });
+
+        it('accepts an explicit empty stops object', () => {
+            const flight = new Flight({
+                ...baseSampleData,
+                stops: { alpha: [], bravo: [] }
+            });
+            expect(() => flight.validate()).to.not.throw();
+            expect(flight.toJSON().stops).to.deep.equal({ alpha: [], bravo: [] });
+        });
+
+        it('keeps label order, trims padding, and stores a numeric 911 as a string', () => {
+            const flight = new Flight({
+                ...baseSampleData,
+                stops: {
+                    alpha: [' TBD ', 911, 'L/K/V'],
+                    bravo: ['FDR/MLK', ' IAD ']
+                }
+            });
+            expect(() => flight.validate()).to.not.throw();
+            expect(flight.toJSON().stops).to.deep.equal({
+                alpha: ['TBD', '911', 'L/K/V'],
+                bravo: ['FDR/MLK', 'IAD']
+            });
+        });
+
+        it('allows duplicate labels because column identity is the index', () => {
+            const flight = new Flight({
+                ...baseSampleData,
+                stops: { alpha: ['IAD', 'IAD'], bravo: ['911', '911'] }
+            });
+            expect(() => flight.validate()).to.not.throw();
+            expect(flight.toJSON().stops).to.deep.equal({
+                alpha: ['IAD', 'IAD'],
+                bravo: ['911', '911']
+            });
+        });
+
+        it('accepts 10 labels and a 16-character label', () => {
+            const ten = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
+            const sixteen = 'A'.repeat(16);
+            const flight = new Flight({
+                ...baseSampleData,
+                stops: { alpha: ten, bravo: [sixteen] }
+            });
+            expect(() => flight.validate()).to.not.throw();
+            expect(flight.toJSON().stops).to.deep.equal({ alpha: ten, bravo: [sixteen] });
+        });
+
+        it('rejects 11 labels, a 17-character label, and a dollar sign', () => {
+            const rejected = [
+                { alpha: Array.from({ length: 11 }, (_, index) => `S${index}`), bravo: ['IAD'] },
+                { alpha: ['A'.repeat(17)], bravo: [] },
+                { alpha: ['$'], bravo: [] }
+            ];
+            for (const stops of rejected) {
+                const flight = new Flight({ ...baseSampleData, stops });
+                expect(() => flight.validate(), JSON.stringify(stops)).to.throw('Validation failed');
+            }
+        });
+
+        it('rejects empty, non-string, non-array, extra-key, missing-key, and non-object stops', () => {
+            const invalidItems = ['', '   ', true, null, { label: 'IAD' }];
+            for (const item of invalidItems) {
+                const flight = new Flight({
+                    ...baseSampleData,
+                    stops: { alpha: [item], bravo: [] }
+                });
+                expect(() => flight.validate(), `item ${JSON.stringify(item)}`).to.throw('Validation failed');
+            }
+
+            const invalidShapes = [
+                { alpha: 'IAD', bravo: [] },
+                { alpha: { 0: 'IAD' }, bravo: [] },
+                { bravo: [] },
+                { alpha: [] },
+                { alpha: [], bravo: [], gamma: [] }
+            ];
+            for (const stops of invalidShapes) {
+                const flight = new Flight({ ...baseSampleData, stops });
+                expect(() => flight.validate(), JSON.stringify(stops)).to.throw('Validation failed');
+            }
+
+            for (const stops of [null, [], 'IAD', 911]) {
+                const flight = new Flight({ ...baseSampleData, stops });
+                expect(() => flight.validate(), JSON.stringify(stops)).to.throw('Validation failed');
+            }
+        });
+
+        it('still validates a flight that was valid before stops existed', () => {
+            const flight = new Flight(baseSampleData);
+            expect(() => flight.validate()).to.not.throw();
+        });
+    });
 });
 

@@ -777,5 +777,213 @@ describe('Flights Route Handlers', () => {
             expect(res.json.firstCall.args[0].error).to.include('Database session could not be established');
         });
     });
+
+    describe('stops', () => {
+        const storedStops = {
+            alpha: ['TBD', 'IAD'],
+            bravo: ['ANC', '911']
+        };
+
+        function putCall() {
+            return global.fetch.getCalls().find((call) => call.args[1]?.method === 'PUT');
+        }
+
+        function stubCurrentFlight(stops) {
+            const current = {
+                ...JSON.parse(JSON.stringify(baseSampleData)),
+                _id: 'test-id',
+                _rev: '1-abc',
+                type: 'Flight'
+            };
+            if (stops !== undefined) {
+                current.stops = stops;
+            }
+            global.fetch.onFirstCall().resolves({
+                ok: true,
+                json: async () => current
+            });
+        }
+
+        it('returns stored stops from GET /flights/:id', async () => {
+            const mockFlight = {
+                ...JSON.parse(JSON.stringify(baseSampleData)),
+                _id: 'test-id',
+                _rev: '1-abc',
+                type: 'Flight',
+                stops: storedStops
+            };
+            global.fetch.resolves({
+                ok: true,
+                json: async () => mockFlight
+            });
+
+            await retrieveFlight(req, res);
+
+            expect(res.json.firstCall.args[0].stops).to.deep.equal(storedStops);
+        });
+
+        it('returns empty stop lists when the stored flight has no stops', async () => {
+            const mockFlight = {
+                ...JSON.parse(JSON.stringify(baseSampleData)),
+                _id: 'test-id',
+                _rev: '1-abc',
+                type: 'Flight'
+            };
+            global.fetch.resolves({
+                ok: true,
+                json: async () => mockFlight
+            });
+
+            await retrieveFlight(req, res);
+
+            expect(res.json.firstCall.args[0].stops).to.deep.equal({ alpha: [], bravo: [] });
+        });
+
+        it('replaces both stop lists when PUT sends stops', async () => {
+            stubCurrentFlight();
+            global.fetch.onSecondCall().callsFake(async (url, options) => {
+                expect(options.method).to.equal('PUT');
+                return { ok: true, json: async () => ({ id: 'test-id', rev: '2-def' }) };
+            });
+            req.body = {
+                ...baseSampleData,
+                stops: {
+                    alpha: ['  IAD  ', 911, 'L/K/V'],
+                    bravo: ['FDR/MLK']
+                }
+            };
+
+            await updateFlight(req, res);
+
+            const saved = JSON.parse(putCall().args[1].body);
+            expect(saved.stops).to.deep.equal({
+                alpha: ['IAD', '911', 'L/K/V'],
+                bravo: ['FDR/MLK']
+            });
+            expect(res.json.firstCall.args[0].stops).to.deep.equal(saved.stops);
+        });
+
+        it('keeps the stored stop lists when PUT omits stops', async () => {
+            stubCurrentFlight(storedStops);
+            global.fetch.onSecondCall().resolves({
+                ok: true,
+                json: async () => ({ id: 'test-id', rev: '2-def' })
+            });
+            req.body = {
+                ...baseSampleData,
+                name: 'SSHF-Updated'
+            };
+
+            await updateFlight(req, res);
+
+            const saved = JSON.parse(putCall().args[1].body);
+            expect(saved.name).to.equal('SSHF-Updated');
+            expect(saved.stops).to.deep.equal(storedStops);
+            expect(saved.stops).to.not.deep.equal({ alpha: [], bravo: [] });
+            expect(res.json.firstCall.args[0].stops).to.deep.equal(storedStops);
+        });
+
+        it('returns 400 and does not PUT when a stop label is $', async () => {
+            stubCurrentFlight(storedStops);
+            req.body = {
+                ...baseSampleData,
+                stops: { alpha: ['$'], bravo: [] }
+            };
+
+            await updateFlight(req, res);
+
+            expect(res.status.calledWith(400)).to.be.true;
+            expect(res.json.firstCall.args[0].error).to.include('Validation failed');
+            expect(putCall()).to.equal(undefined);
+        });
+
+        it('returns 400 and does not PUT when stops is null', async () => {
+            stubCurrentFlight(storedStops);
+            req.body = {
+                ...baseSampleData,
+                stops: null
+            };
+
+            await updateFlight(req, res);
+
+            expect(res.status.calledWith(400)).to.be.true;
+            expect(res.json.firstCall.args[0].error).to.include('Validation failed');
+            expect(putCall()).to.equal(undefined);
+        });
+
+        it('does not add stops to the flight list', async () => {
+            global.fetch.resolves({
+                ok: true,
+                json: async () => ({
+                    rows: [
+                        {
+                            id: 'flight1',
+                            key: 'SSHF-Nov2011',
+                            doc: {
+                                _id: 'flight1',
+                                _rev: '1-abc',
+                                type: 'Flight',
+                                name: 'SSHF-Nov2011',
+                                flight_date: '2011-11-05',
+                                capacity: 448,
+                                completed: true,
+                                stops: storedStops
+                            }
+                        }
+                    ]
+                })
+            });
+
+            await listFlights(req, res);
+
+            const flight = res.json.firstCall.args[0][0];
+            expect(flight).to.not.have.property('stops');
+            expect(flight).to.have.keys('_id', 'name', 'flight_date', 'capacity', 'completed');
+        });
+
+        it('keeps not-found responses at 404 when the request mentions stops', async () => {
+            global.fetch.resolves({
+                ok: false,
+                status: 404,
+                json: async () => ({ error: 'not_found' })
+            });
+            await retrieveFlight(req, res);
+            expect(res.status.calledWith(404)).to.be.true;
+            expect(res.json.firstCall.args[0]).to.deep.equal({ error: 'Flight not found' });
+
+            res = { status: sinon.stub().returnsThis(), json: sinon.spy() };
+            global.fetch = sinon.stub().resolves({
+                ok: false,
+                status: 404,
+                json: async () => ({ error: 'not_found' })
+            });
+            req.body = { ...baseSampleData, stops: storedStops };
+            await updateFlight(req, res);
+            expect(res.status.calledWith(404)).to.be.true;
+            expect(res.json.firstCall.args[0]).to.deep.equal({ error: 'Flight not found' });
+            expect(putCall()).to.equal(undefined);
+        });
+
+        it('keeps a non-flight document at 400', async () => {
+            global.fetch.resolves({
+                ok: true,
+                json: async () => ({ _id: 'test-id', type: 'Veteran', stops: storedStops })
+            });
+            await retrieveFlight(req, res);
+            expect(res.status.calledWith(400)).to.be.true;
+            expect(res.json.firstCall.args[0]).to.deep.equal({ error: 'Document is not a flight record' });
+
+            res = { status: sinon.stub().returnsThis(), json: sinon.spy() };
+            global.fetch = sinon.stub().onFirstCall().resolves({
+                ok: true,
+                json: async () => ({ _id: 'test-id', type: 'Veteran' })
+            });
+            req.body = { ...baseSampleData, stops: storedStops };
+            await updateFlight(req, res);
+            expect(res.status.calledWith(400)).to.be.true;
+            expect(res.json.firstCall.args[0]).to.deep.equal({ error: 'Document is not a flight record' });
+            expect(putCall()).to.equal(undefined);
+        });
+    });
 });
 

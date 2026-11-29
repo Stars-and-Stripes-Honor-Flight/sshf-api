@@ -1,5 +1,51 @@
 import { trimStringValues } from '../utils/trim_strings.js';
 
+const STOP_LABEL_PATTERN = /^[A-Za-z0-9 ./&'-]+$/;
+const MAX_STOP_LABELS = 10;
+const MAX_STOP_LABEL_LENGTH = 16;
+
+function defaultStops() {
+    return { alpha: [], bravo: [] };
+}
+
+function normalizeStopsInput(stops) {
+    if (stops === undefined) {
+        return defaultStops();
+    }
+    return stops;
+}
+
+function validateStopList(labels, key, errors) {
+    if (!Array.isArray(labels)) {
+        errors.push(`stops.${key} must be an array`);
+        return;
+    }
+    if (labels.length > MAX_STOP_LABELS) {
+        errors.push(`stops.${key} may have at most ${MAX_STOP_LABELS} labels`);
+    }
+    labels.forEach((item, index) => {
+        let label = item;
+        if (typeof label === 'number' && Number.isFinite(label)) {
+            label = String(label);
+        }
+        if (typeof label !== 'string') {
+            errors.push(`stops.${key}[${index}] must be a string`);
+            return;
+        }
+        label = label.trim();
+        if (label.length === 0) {
+            errors.push(`stops.${key}[${index}] must be a non-empty string`);
+            return;
+        }
+        if (label.length > MAX_STOP_LABEL_LENGTH) {
+            errors.push(`stops.${key}[${index}] must be at most ${MAX_STOP_LABEL_LENGTH} characters`);
+        }
+        if (!STOP_LABEL_PATTERN.test(label)) {
+            errors.push(`stops.${key}[${index}] contains invalid characters`);
+        }
+    });
+}
+
 export class Flight {
     constructor(data = {}) {
         data = trimStringValues(data);
@@ -10,6 +56,7 @@ export class Flight {
         this.flight_date = data.flight_date || '';
         this.capacity = data.capacity !== undefined ? data.capacity : 0;
         this.completed = data.completed !== undefined ? data.completed : false;
+        this.stops = normalizeStopsInput(data.stops);
         this.metadata = {
             created_at: data.metadata?.created_at || '',
             created_by: data.metadata?.created_by || '',
@@ -50,6 +97,29 @@ export class Flight {
             errors.push('Completed must be a boolean value');
         }
 
+        if (this.stops !== undefined) {
+            if (this.stops === null || typeof this.stops !== 'object' || Array.isArray(this.stops)) {
+                errors.push('stops must be an object');
+            } else {
+                const keys = Object.keys(this.stops);
+                if (keys.some((key) => key !== 'alpha' && key !== 'bravo')) {
+                    errors.push('stops may only contain alpha and bravo');
+                }
+                if (!Object.prototype.hasOwnProperty.call(this.stops, 'alpha')) {
+                    errors.push('stops.alpha is required when stops is provided');
+                }
+                if (!Object.prototype.hasOwnProperty.call(this.stops, 'bravo')) {
+                    errors.push('stops.bravo is required when stops is provided');
+                }
+                if (Object.prototype.hasOwnProperty.call(this.stops, 'alpha')) {
+                    validateStopList(this.stops.alpha, 'alpha', errors);
+                }
+                if (Object.prototype.hasOwnProperty.call(this.stops, 'bravo')) {
+                    validateStopList(this.stops.bravo, 'bravo', errors);
+                }
+            }
+        }
+
         if (errors.length > 0) {
             throw new Error('Validation failed: ' + errors.join('; '));
         }
@@ -73,6 +143,15 @@ export class Flight {
     }
 
     toJSON() {
+        const stops = this.stops === undefined ? defaultStops() : this.stops;
+        const normalizedStops = {
+            alpha: Array.isArray(stops.alpha)
+                ? stops.alpha.map((item) => (typeof item === 'number' && Number.isFinite(item) ? String(item) : String(item).trim()))
+                : [],
+            bravo: Array.isArray(stops.bravo)
+                ? stops.bravo.map((item) => (typeof item === 'number' && Number.isFinite(item) ? String(item) : String(item).trim()))
+                : []
+        };
         return {
             _id: this._id,
             _rev: this._rev,
@@ -81,6 +160,7 @@ export class Flight {
             flight_date: this.flight_date,
             capacity: this.capacity,
             completed: this.completed,
+            stops: normalizedStops,
             metadata: this.metadata
         };
     }

@@ -1,0 +1,25 @@
+type: object
+properties:
+  reports:
+    type: array
+    items:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        params:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              type:
+                type: string
+                enum: [string, number, boolean]
+              required:
+                type: boolean
+      required: [id, title, params]
+required: [reports]

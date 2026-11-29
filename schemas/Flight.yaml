@@ -27,6 +27,22 @@ properties:
     type: boolean
     default: false
     description: 'Whether the flight is completed'
+  stops:
+    type: object
+    description: >-
+      Optional roll-call stop labels shared by bus company. Staff enter the
+      lists from the Tour Lead plan. The roster $ tip column is not a stop.
+    properties:
+      alpha:
+        type: array
+        description: Stop labels for Alpha buses (from the Tour Lead plan).
+        items:
+          type: string
+      bravo:
+        type: array
+        description: Stop labels for Bravo buses (from the Tour Lead plan).
+        items:
+          type: string
   metadata:
     type: object
     properties:

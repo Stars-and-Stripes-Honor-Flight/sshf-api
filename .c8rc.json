@@ -3,6 +3,7 @@
   "include": [
     "routes/**/*.js",
     "models/**/*.js",
+    "reports/**/*.js",
     "utils/**/*.js",
     "swagger/**/*.js",
     "index.js"
