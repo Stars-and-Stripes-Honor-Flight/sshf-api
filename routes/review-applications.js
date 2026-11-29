@@ -666,7 +666,26 @@ async function fetchMatchViewRows(req, fetchFn, databaseBase, viewPath, key) {
     const url = `${databaseBase}/${viewPath}?${params.toString()}`;
     const response = await fetchFn(req, url);
     if (!response.ok) {
-        throw new Error(`Failed to query ${viewPath}`);
+        const status = response.status;
+        const baseFallback = `Failed to query ${viewPath} (${status})`;
+        try {
+            const body = await response.json();
+            let enriched = baseFallback;
+            if (typeof body?.reason === 'string' && body.reason.length > 0) {
+                enriched = `${baseFallback}: ${body.reason}`;
+            } else if (typeof body?.error === 'string' && body.error.length > 0) {
+                enriched = `${baseFallback}: ${body.error}`;
+            }
+            throw new Error(await readErrorReason(
+                { ok: false, status, json: async () => body },
+                enriched
+            ));
+        } catch (error) {
+            if (error instanceof Error && error.message.startsWith('Failed to query')) {
+                throw error;
+            }
+            throw new Error(await readErrorReason(response, baseFallback));
+        }
     }
     const data = await response.json();
     return Array.isArray(data.rows) ? data.rows : [];

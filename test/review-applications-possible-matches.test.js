@@ -332,6 +332,36 @@ describe('GET /review/applications/:id/possible-matches', () => {
             );
         });
 
+        it('returns 500 with the view path, status, and CouchDB reason when a match view is missing', async () => {
+            const doc = applicationDoc({ 'Last-Name': 'Smith' });
+            global.fetch = sinon.stub().callsFake(async (url) => {
+                const parsed = new URL(String(url));
+                if (!parsed.pathname.includes('/_view/')) {
+                    const expectedPath = `/hf_apps/${encodeURIComponent(doc._id)}`;
+                    if (parsed.pathname === expectedPath) {
+                        return { ok: true, status: 200, json: async () => doc };
+                    }
+                    return { ok: false, status: 404, json: async () => ({ error: 'not_found' }) };
+                }
+                if (parsed.pathname.includes('match_by_last_name')) {
+                    return {
+                        ok: false,
+                        status: 404,
+                        json: async () => ({ error: 'not_found', reason: 'missing_named_view' })
+                    };
+                }
+                return { ok: true, status: 200, json: async () => ({ rows: [] }) };
+            });
+
+            await callHandler(req, res);
+
+            expect(res.status.calledWith(500)).to.be.true;
+            const message = res.json.firstCall.args[0].error;
+            expect(message).to.include('_design/basic/_view/match_by_last_name');
+            expect(message).to.include('404');
+            expect(message).to.include('missing_named_view');
+        });
+
         it('returns ranked matches and skips the current review id', async () => {
             const doc = applicationDoc();
             const veteran = {
