@@ -1030,4 +1030,98 @@ describe('possible match score', () => {
             expect(ranked.matches.map((match) => match.id)).to.deep.equal(['a', 'b']);
         });
     });
+
+    describe('coverage edges', () => {
+        it('folds a null or omitted phone to an empty digit string', async () => {
+            const { foldPhoneDigits } = await loadScorer();
+            expect(foldPhoneDigits(null)).to.equal('');
+            expect(foldPhoneDigits(undefined)).to.equal('');
+            expect(foldPhoneDigits()).to.equal('');
+        });
+
+        it('scores a logistics record that has no name object', async () => {
+            const { scorePossibleMatch } = await loadScorer();
+            const result = scorePossibleMatch(
+                reviewApp({ from_email: 'a@b.co' }),
+                { _id: 'flat', type: 'Veteran', email: 'a@b.co' }
+            );
+            expect(result).to.deep.equal({
+                score: WEIGHTS.email,
+                reasons: ['same email'],
+                crossType: false
+            });
+        });
+
+        it('treats a typeless record with a name as a veteran', async () => {
+            const { scorePossibleMatch } = await loadScorer();
+            const result = scorePossibleMatch(
+                reviewApp({ from_email: 'a@b.co' }),
+                {
+                    _id: 'typeless',
+                    name: { first: 'Ann', last: 'Lee' },
+                    address: { email: 'a@b.co' }
+                }
+            );
+            expect(result.crossType).to.equal(false);
+            expect(result.score).to.equal(WEIGHTS.email);
+            expect(result.reasons).to.deep.equal(['same email']);
+        });
+
+        it('does not assign a family when type and name are both missing', async () => {
+            const { scorePossibleMatch } = await loadScorer();
+            const result = scorePossibleMatch(
+                reviewApp({ from_email: 'a@b.co' }),
+                { _id: 'blank', email: 'a@b.co' }
+            );
+            expect(result).to.deep.equal({
+                score: WEIGHTS.email,
+                reasons: ['same email'],
+                crossType: false
+            });
+        });
+
+        it('does not score a day/month swap when only the other date can swap', async () => {
+            const { scorePossibleMatch } = await loadScorer();
+            const result = scorePossibleMatch(
+                reviewApp({ 'Date-Of-Birth': '05/17/1948' }),
+                person({ birth_date: '1949-06-05' })
+            );
+            expect(result).to.deep.equal({ score: 0, reasons: [], crossType: false });
+        });
+
+        it('does not treat a year outside four digits as a swapped birth date', async () => {
+            const { scorePossibleMatch } = await loadScorer();
+            const result = scorePossibleMatch(
+                reviewApp({ 'Date-Of-Birth': 'January 1, 999' }),
+                person({ birth_date: 'January 1, 10000' })
+            );
+            expect(result).to.deep.equal({ score: 0, reasons: [], crossType: false });
+        });
+
+        it('scores from a supplied application profile that omits name lists', async () => {
+            const { scorePossibleMatch } = await loadScorer();
+            const result = scorePossibleMatch(
+                reviewApp(),
+                person({ last: 'Lee', email: 'a@b.co' }),
+                {
+                    applicationProfile: {
+                        type: 'VeteranApp',
+                        family: 'veteran',
+                        last: 'Lee',
+                        primary: 'Ann',
+                        birth: '',
+                        street: '',
+                        zip: '',
+                        phones: [],
+                        email: 'a@b.co'
+                    }
+                }
+            );
+            expect(result).to.deep.equal({
+                score: WEIGHTS.lastName + WEIGHTS.email,
+                reasons: ['same last name', 'same email'],
+                crossType: false
+            });
+        });
+    });
 });

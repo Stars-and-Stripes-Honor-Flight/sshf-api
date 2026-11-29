@@ -1057,5 +1057,114 @@ describe('GET /review/applications/:id/possible-matches', () => {
             expect(body.matches.map((match) => match.id)).to.deep.equal(['vet-9']);
             expect(body.matches[0].score).to.equal(20);
         });
+
+        it('logs a failed match view when the request URL is not parseable', async () => {
+            const savedUrl = process.env.DB_URL;
+            process.env.DB_URL = 'http://secret-user:secret-pass@';
+            const errorLog = sinon.stub(console, 'error');
+            const doc = applicationDoc({ 'Last-Name': 'Smith', 'Primary-Phone': '', 'Mobile-Phone': '' });
+            global.fetch = sinon.stub().callsFake(async (url) => {
+                const text = String(url);
+                if (text.includes('/hf_apps/') && !text.includes('/_view/')) {
+                    return { ok: true, status: 200, json: async () => doc };
+                }
+                if (text.includes('/_design/basic/_view/match_by_last_name')) {
+                    return {
+                        ok: false,
+                        status: 404,
+                        json: async () => ({ error: 'not_found', reason: 'missing_named_view' })
+                    };
+                }
+                return { ok: true, status: 200, json: async () => ({ rows: [] }) };
+            });
+
+            try {
+                await callHandler(req, res);
+            } finally {
+                process.env.DB_URL = savedUrl;
+            }
+
+            const logged = errorLog.args.map((args) => args.map((part) => (
+                typeof part === 'string' ? part : JSON.stringify(part)
+            )).join(' ')).join('\n');
+            expect(logged).to.include('_design/basic/_view/match_by_last_name');
+            expect(logged).to.not.include('?');
+            expect(logged).to.not.include('secret-user');
+            expect(logged).to.not.include('secret-pass');
+            expect(res.json.firstCall.args[0].error).to.equal(
+                'Failed to query hf/_design/basic/_view/match_by_last_name (404): missing_named_view'
+            );
+            expect(res.json.firstCall.args[0].error).to.not.include('secret-user');
+        });
+
+        it('reads an HTML error body through text() once', async () => {
+            const doc = applicationDoc({ 'Last-Name': 'Smith', 'Primary-Phone': '', 'Mobile-Phone': '' });
+            let reads = 0;
+            global.fetch = sinon.stub().callsFake(async (url) => {
+                const parsed = new URL(String(url));
+                if (!parsed.pathname.includes('/_view/')) {
+                    return { ok: true, status: 200, json: async () => doc };
+                }
+                if (parsed.pathname.includes('/_design/basic/_view/match_by_last_name')) {
+                    return {
+                        ok: false,
+                        status: 502,
+                        text: async () => {
+                            reads += 1;
+                            return '<html>bad gateway</html>';
+                        }
+                    };
+                }
+                return { ok: true, status: 200, json: async () => ({ rows: [] }) };
+            });
+
+            await callHandler(req, res);
+
+            expect(reads).to.equal(1);
+            expect(res.status.calledWith(500)).to.be.true;
+            expect(res.json.firstCall.args[0].error).to.equal(
+                'Failed to query hf/_design/basic/_view/match_by_last_name (502)'
+            );
+        });
+
+        it('reports a JSON error body that has neither reason nor error', async () => {
+            const doc = applicationDoc({ 'Last-Name': 'Smith', 'Primary-Phone': '', 'Mobile-Phone': '' });
+            global.fetch = sinon.stub().callsFake(async (url) => {
+                const parsed = new URL(String(url));
+                if (!parsed.pathname.includes('/_view/')) {
+                    return { ok: true, status: 200, json: async () => doc };
+                }
+                if (parsed.pathname.includes('/_design/basic/_view/match_by_last_name')) {
+                    return { ok: false, status: 404, json: async () => ({}) };
+                }
+                return { ok: true, status: 200, json: async () => ({ rows: [] }) };
+            });
+
+            await callHandler(req, res);
+
+            expect(res.json.firstCall.args[0].error).to.equal(
+                'Failed to query hf/_design/basic/_view/match_by_last_name (404)'
+            );
+        });
+
+        it('treats a view payload without a rows array as no matches', async () => {
+            const doc = applicationDoc({
+                'Last-Name': 'Smith',
+                'Primary-Phone': '',
+                'Mobile-Phone': ''
+            });
+            global.fetch = sinon.stub().callsFake(async (url) => {
+                const parsed = new URL(String(url));
+                if (!parsed.pathname.includes('/_view/')) {
+                    return { ok: true, status: 200, json: async () => doc };
+                }
+                return { ok: true, status: 200, json: async () => ({ total_rows: 0, offset: 0 }) };
+            });
+
+            await callHandler(req, res);
+
+            expect(res.status.calledWith(200)).to.be.true;
+            expect(res.json.firstCall.args[0]).to.deep.equal({ threshold: 50, matches: [] });
+        });
     });
 });
