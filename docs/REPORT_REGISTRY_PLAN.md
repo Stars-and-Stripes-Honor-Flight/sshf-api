@@ -4,10 +4,11 @@ Covers [#170 Report registry and flight packet report](https://github.com/Stars-
 The UI that renders PDF and CSV from this payload is
 [sshf-ui #306](https://github.com/Stars-and-Stripes-Honor-Flight/sshf-ui/issues/306).
 
-**Status:** proposed. The decisions are in [Section 10](#10-decisions). This
-document is the plan. Endpoints, routes, models, tests, and the OpenAPI spec
-are not changed in this PR. The JSON below is the contract the implementation
-PR builds.
+**Status:** decisions 1–10 are recorded in [Section 10](#10-decisions). One
+question is still open ([Section 12](#12-open-question)). This document is
+the plan. Endpoints, routes, models, tests, and the OpenAPI spec are not
+changed in this PR. The JSON below is the contract the implementation PR
+builds.
 
 ## Summary
 
@@ -18,15 +19,18 @@ PR builds.
 | `GET /reports/{id}` | Runs one report. `flight-packet` takes query param `flightId` (the flight document `_id`). |
 | Permission | `exports:read`, which already exists. READ, WRITE, and FULL hold it. MEDICAL and REVIEW do not. No new permission. |
 | `busLabel()` | `Alpha4` → `Alpha Green`. Colors are Red, White, Blue, Green, Gold for 1–5, on Alpha and Bravo. |
-| Flight `stops` | Optional `stops.alpha` and `stops.bravo`, ordered short labels, shared by every bus in that company. |
+| Flight `stops` | Optional `stops.alpha` and `stops.bravo`, variable-length label lists shared by every bus in that company. A PUT that omits `stops` keeps the stored lists. |
 | `flight-packet` | One roster section, one cell-list section, and (when needed) one crew section per bus that has people. |
 | Data | The flight document by `_id`, then one paged read of `_design/basic/_view/flight_pairings` with `include_docs=true`. No new view and no Mango. |
 | Version | Ships inside the unreleased `2.1.0`. No version bump. |
 
-Out of scope, from the issue: meal needs, contact sheet, email list, lanyards,
-TSA, apparel, the dashboard, search, and AI. Also out of scope: changing the
-existing `/exports/*` CSV routes, and relabeling buses on flight detail or
-other responses. sshf-ui #306 calls that relabeling a follow-up.
+Out of scope for #170: the workbook's Contact Sheet, Itinerary, Meal Needs,
+and Email Addresses tabs, plus lanyards, TSA, apparel, the dashboard,
+search, and AI. Meal Needs and Email Addresses are named in
+[Section 11](#11-future-reports) so a later registry entry can add them.
+Also out of scope: changing the existing `/exports/*` CSV routes, and
+relabeling buses on flight detail or other responses. sshf-ui #306 calls
+that relabeling a follow-up.
 
 ---
 
@@ -42,9 +46,11 @@ to `include`.
 | `reports/registry.js` | The list of reports, `visibleReports(permissions)`, and `getReport(id)` |
 | `reports/flight_packet.js` | Pure builder: flight doc + view rows → the result body. No `fetch` |
 | `utils/bus_label.js` | `busLabel(bus)`. Lives in `utils/` so other API output can call it later without a second copy |
+| `utils/report_labels.js` | `conflictCode`, `branchCode`, and `medLevelLabel`, each a frozen table plus a fallback. Sits next to `busLabel` |
 
-`busLabel` is the shared helper the issue asks for. Report execution stays
-in `reports/` because a report is not a Couch document model.
+`busLabel` is the shared helper the issue asks for. The display-code helper
+is the one Steve asked to keep unit-testable beside it (decision 6). Report
+execution stays in `reports/` because a report is not a Couch document model.
 
 A report definition:
 
@@ -210,16 +216,25 @@ and so CSV stays stable.
 On the flight document:
 
 ```json
-"stops": { "alpha": ["$", "IAD", "ANC"], "bravo": ["TBD", "MARINES"] }
+"stops": {
+  "alpha": ["IAD", "ANC", "TBD", "MARINES", "L/K/V"],
+  "bravo": ["IAD", "ANC", "TBD", "911", "MARINES", "FDR/MLK"]
+}
 ```
 
-Both arrays are ordered. Every Alpha bus on that flight shares `alpha`.
-Every Bravo bus shares `bravo`. The labels are the roll-call column
-headers, including a leading `$` when that is what the flight uses.
+Both arrays are ordered and variable-length. Every Alpha bus on that
+flight shares `alpha`. Every Bravo bus shares `bravo`. On the Nov 7
+worksheet Alpha had 5 labels and one Bravo bus had 6, including the
+numeric label `911`. Staff enter the lists on the flight from that
+company's Tour Lead plan (the guardian whose `crew.crew_position` is
+`Tour Lead`). The `$` column on the roster is the tip for the bus
+driver. It is not a stop and it is not stored here.
 
 The constructor defaults a missing `stops` to `{ alpha: [], bravo: [] }`,
 so `GET /flights/{id}` on an old document returns empty arrays. The field
-is not required in [schemas/Flight.yaml](../schemas/Flight.yaml).
+is not required in [schemas/Flight.yaml](../schemas/Flight.yaml). The
+OpenAPI description says the lists are entered from the Tour Lead's plan
+and that `$` is not a stop.
 
 ### 4.2 Validation
 
@@ -227,11 +242,15 @@ Enforced in `Flight.validate()` ([models/flight.js](../models/flight.js)).
 `trimStringValues` already trims strings inside arrays
 ([utils/trim_strings.js](../utils/trim_strings.js)).
 
-- `stops` is a plain object. `alpha` and `bravo` are the only keys.
-- Each value is an array of at most **12** strings.
-- After trim, each string is **1–24** characters and matches
-  `^[A-Za-z0-9 $./&'-]+$`. That accepts the Nov 7 labels `$`, `IAD`,
-  `L/K/V`, and `FDR/MLK`.
+- `stops` is a plain object. `alpha` and `bravo` are the only keys. When
+  the client sends `stops`, both keys are required.
+- Each value is an array of at most **10** labels.
+- A finite number is coerced to a string before the string checks, so
+  JSON `911` is stored as `"911"`.
+- After trim, each label is **1–16** characters and matches
+  `^[A-Za-z0-9 ./&'-]+$`. That accepts the Nov 7 labels `IAD`, `ANC`,
+  `TBD`, `911`, `MARINES`, `L/K/V`, and `FDR/MLK`. `$` does not match,
+  because it is the tip column and not a stop.
 - Duplicate labels are allowed. Column identity is the index, not the text.
 - A violation is the existing `400` with `Validation failed: ...`.
   Nothing is written.
@@ -243,10 +262,12 @@ Enforced in `Flight.validate()` ([models/flight.js](../models/flight.js)).
 Fields the model does not know are dropped, so `stops` has to be in the
 constructor, `validate()`, and `toJSON()` or a PUT will erase it.
 
-PUT stays a full-document replace, same as `completed` and `capacity`
-today. A body that omits `stops` stores `{ alpha: [], bravo: [] }`. The
-flight edit form must send the arrays it loaded. There is no
-preserve-on-omit path.
+**Decided (decision 10): a body that omits `stops` keeps the stored
+lists.** After the model is built, if `req.body` has no `stops` key,
+copy `currentFlight.stops` onto the updated flight before `validate()`.
+That is the same preserve-on-omit idea as `applyStoredCrewOnUpdate` in
+[models/guardian.js](../models/guardian.js). A body that sends `stops`
+replaces both arrays. `stops: null` fails validation and writes nothing.
 
 `GET /flights` (the list) returns `_id`, `name`, `flight_date`,
 `capacity`, and `completed` only
@@ -314,16 +335,18 @@ string.
 |---|---|---|
 | Bus | `flight.bus` | `None` or anything outside `VALID_BUSES` is not a group |
 | Seat | `flight.seat` | Stored as entered. No zero-padding |
-| Conflict | Veteran `vet_type` | Enum in [models/veteran.js](../models/veteran.js) `VET_TYPES`: WWII, Korea, Vietnam, Cold War, Gulf War, Afghanistan, Iraq, Other. Display codes are decision 6 |
-| Branch | Veteran `service.branch` | Enum: Unknown, Army, Air Force, Navy, Marines, Coast Guard ([models/veteran.js](../models/veteran.js) `validate`). Display codes are decision 6 |
-| Med level | Veteran `medical.level` | Enum `'1'`, `'2'`, `'3'`, `'3.5'`, `'4'`. Display is decision 6. This is the mobility number, not the guardian A–D training suffix |
+| Conflict | Veteran `vet_type` | `conflictCode` (decision 6). Vietnam, Korea, Cold War, and Gulf War become VN, K, CW, GW. Any other stored value is printed as stored |
+| Branch | Veteran `service.branch` | `branchCode` (decision 6). Army, Air Force, Navy, Marines, and Coast Guard become A, AF, N, M, CG. Any other stored value, including Unknown, is printed as stored |
+| Med level | Veteran `medical.level` | `medLevelLabel` (decision 6). A numeric level prints with one decimal (`1` → `1.0`, `3.5` → `3.5`). This is the mobility number, not the guardian A–D training suffix |
 | Veteran last / first | `name.last`, `name.first` | |
 | Nickname | `name.nickname` | `veteranFirst` is `First (Nickname)` when nickname is non-empty, otherwise `First`. The issue states this |
 | Guardian last / first | The paired guardian's `name.last` / `name.first` | Pairing key is the veteran's `guardian.id`. The view's `pairing` is that same id |
-| Cell phone | Guardian `address.phone_mbl` | Decision 7. `phone_day` and `phone_eve` are not the cell column |
-| Crew position | Guardian `crew.crew_position` | [models/guardian.js](../models/guardian.js) `VALID_CREW_POSITIONS`: `""`, Bus Captain, Tour Lead, Medical Team, PR, Fly Ahead, Photographer. Decision 5 |
+| Cell phone | Guardian `address.phone_mbl` | Decided. `phone_day` and `phone_eve` are not this column. Empty is `""` |
+| Notes | none yet | The cell-list Notes column is blank for handwriting until [Section 12](#12-open-question) is settled. No new stored field |
+| Crew position | Guardian `crew.crew_position` | Printed as stored (decision 5). Known values are in [models/guardian.js](../models/guardian.js) `VALID_CREW_POSITIONS`: `""`, Bus Captain, Tour Lead, Medical Team, PR, Fly Ahead, Photographer. A legacy string outside that list is printed as stored |
 | Flight date | Flight `flight_date` | `YYYY-MM-DD`. The UI formats it for the page header |
-| Stops | Flight `stops.alpha` or `stops.bravo` | Chosen by the bus company |
+| Stops | Flight `stops.alpha` or `stops.bravo` | The list for that bus's company. Staff enter it from the Tour Lead's plan |
+| Tip | none | Fixed roster column `tip`, label `$`, every cell `""`. The bus captain writes the driver tip here. Not part of `stops` |
 
 Guardian `medical.level` is not the roster med level. Flight detail already
 strips that A–D suffix off training and leaves `medical.level` as its own
@@ -332,23 +355,42 @@ field ([models/flight_detail.js](../models/flight_detail.js)
 
 ### 5.3 Who is on a bus, and how a row is paired
 
-Decision 8 picks the status filter. The recommended rule: include a
-Veteran or Guardian whose `flight.bus` is that colored bus, whatever their
-`flight.status`, except `Removed` and `Deceased`. Include `nofly`. A
-person on `None` appears in no section.
+**Decided (decision 8).** Include a Veteran or Guardian whose `flight.bus`
+is that colored bus, whatever their `flight.status`, except `Removed` and
+`Deceased`. Include `nofly` and `Flown`. Steve notes that by print time
+everyone on the flight has a bus, so a missing bus is an edge case: `None`
+or any bus `busLabel` does not recognize produces no section. A flight
+that then has no sections is `200` with `"sections": []`.
 
-Pairing, recommended in decision 9: the guardian named by
-`veteran.guardian.id` shares the veteran's row only when that guardian
-document is on the **same bus**. Otherwise the veteran row has blank
-guardian columns, and the guardian is an unpaired row on their own bus.
-A guardian paired with two veterans on the same bus produces two roster
-rows and one cell-list row.
+**Decided (decision 9).** The guardian named by `veteran.guardian.id`
+shares the veteran's row when that guardian is on the same bus. A guardian
+on a different bus is a roster validation error. The report still returns
+`200`. Each person stays on their own bus, with the partner columns blank,
+and the mismatch is flagged (Section 5.4). A guardian id that is not on
+this flight at all leaves the partner columns blank and sets no warning,
+because there is no second bus to name. A guardian paired with two
+veterans on the same bus produces two roster rows and one cell-list row.
+
+The comparison is the one flight detail already uses. There is no
+fix-bus-mismatches module in this repo. `FlightDetailPair.checkBusMismatch`
+([models/flight_detail.js](../models/flight_detail.js)) is true when the
+pair has two people and their buses differ. `FlightDetailPerson` normalizes
+the bus first. The builder calls that method and does not reimplement the
+comparison:
+
+```js
+const pair = new FlightDetailPair();
+pair.addPerson(new FlightDetailPerson({ type: 'Veteran', bus: veteran.flight.bus }));
+pair.addPerson(new FlightDetailPerson({ type: 'Guardian', bus: guardian.flight.bus }));
+const mismatch = pair.checkBusMismatch();
+```
 
 Sort roster rows by veteran last name, then veteran first name,
-case-insensitive. Empty last names sort last. Unpaired guardians follow
-the paired rows, sorted by guardian last name, then first name
-(decision 4). The API does not emit blank spacer rows; the PDF inserts
-the visual gap.
+case-insensitive. Empty last names sort last. Unpaired guardians, including
+a guardian flagged for a bus mismatch, follow the paired rows, sorted by
+guardian last name, then first name (decision 4). The API does not emit
+blank spacer rows; the PDF inserts the visual gap. The crew section is the
+footer and is rendered after those unpaired rows.
 
 ### 5.4 Sections
 
@@ -363,6 +405,7 @@ that bus, so each PDF page can draw its header without joining.
 {
   "report": { "id": "flight-packet", "title": "Flight packet" },
   "params": { "flightId": "422fc05d0401190a7a13ad7ffde62d3c" },
+  "warnings": [],
   "sections": [
     {
       "id": "roster:Alpha4",
@@ -375,7 +418,7 @@ that bus, so each PDF page can draw its header without joining.
         "busLabel": "Alpha Green",
         "company": "Alpha",
         "color": "Green",
-        "stops": ["$", "IAD", "ANC", "TBD", "MARINES", "L/K/V", "FDR/MLK"],
+        "stops": ["IAD", "ANC", "TBD", "MARINES", "L/K/V"],
         "busDriver": "",
         "busCaptain": "Pat Captain",
         "returnTime": ""
@@ -389,7 +432,9 @@ that bus, so each PDF page can draw its header without joining.
         { "id": "veteranFirst", "label": "Veteran First", "type": "string" },
         { "id": "guardianLast", "label": "Guardian Last", "type": "string" },
         { "id": "guardianFirst", "label": "Guardian First", "type": "string" },
-        { "id": "stop_1", "label": "$", "type": "string" }
+        { "id": "tip", "label": "$", "type": "string" },
+        { "id": "stop_1", "label": "IAD", "type": "string" },
+        { "id": "warning", "label": "Warning", "type": "string" }
       ],
       "rows": [
         {
@@ -402,7 +447,9 @@ that bus, so each PDF page can draw its header without joining.
           "veteranFirst": "VetFirst (Nickname)",
           "guardianLast": "GuardLast",
           "guardianFirst": "GuardFirst",
-          "stop_1": ""
+          "tip": "",
+          "stop_1": "",
+          "warning": ""
         }
       ]
     }
@@ -414,40 +461,59 @@ Column `type` is `string` for every column in this report. Row values are
 strings keyed by column id. `kind` is a roster-row property and is not a
 column. Cell and crew rows have no `kind`.
 
-Roster columns are the eight fixed columns above, then `stop_1`,
-`stop_2`, … in the order of that company's stops. Each stop cell is `""`.
-The API stores no roll-call marks. An empty stop list adds no columns.
+Roster columns are the eight name columns, then the fixed `tip` column
+(label `$`, every cell `""`), then `stop_1`, `stop_2`, … in the order of
+that company's stops, then `warning`. Stop cells are `""`. The API stores
+no roll-call marks and no tip amount. An empty stop list adds no `stop_N`
+columns. The `$` column is always present.
+
+`warnings` is a report-level array of strings, `[]` when every pair shares
+a bus. A mismatch adds one string, used both in that array and in the
+`warning` cell of each affected row:
+
+`VetLast is on Alpha Green but paired guardian GuardLast is on Bravo Red.`
+
+The veteran row keeps `kind: "pair"` and blank guardian columns. The
+guardian row is `kind: "unpaired"` on their own bus, with blank veteran
+columns and the same `warning`. When `busLabel` is `""`, the message uses
+the raw bus id. PDF prints `warnings` as a banner and the row cell as the
+line on that person. CSV writes the `warning` column because it is in
+`columns`.
 
 `meta.busDriver` is always `""`. There is no driver field on the flight.
-`meta.returnTime` is always `""`. `meta.busCaptain` is decision 1.
+`meta.returnTime` is always `""`. `meta.busCaptain` is the Bus Captain
+name from decision 1, or `""`.
 
-Cell section `cell:<bus>` columns: `seat`, `last`, `first`, `cellPhone`,
-`notes`. One row per guardian on the bus, including paired guardians and
-crew, sorted by last name then first name. `notes` is always `""`.
+Cell section `cell:<bus>` columns: `seat` (Seat), `last` (Guardian Last),
+`first` (Guardian First), `cellPhone` (Cell number), `notes` (Notes). One
+row per guardian on the bus, including paired guardians, crew, and
+unpaired guardians. Seat is that guardian's own `flight.seat`. Sort is
+last name, then first name. `cellPhone` is `address.phone_mbl`. `notes`
+is `""` until Section 12 is settled.
 
-Crew section `crew:<bus>` columns: `position`, `last`, `first`.
+Crew section `crew:<bus>` columns: `position`, `last`, `first`. The UI
+prints this footer on the roster page after the unpaired guardians. It
+is not part of the cell-list page.
 
-### 5.5 What the Nov 7 worksheet shows that the issue text does not
+### 5.5 What the UI prints
 
-The Alpha Red tab (names replaced with placeholders) has a header bus
-captain, a roll-call grid whose headers are the stop labels, a blank
-"Return time:" line, unpaired guardians under the paired rows, and a crew
-footer. Decisions 1–5 say how the payload carries each of those. The UI
-does the paper layout:
+Confirmed from the Nov 7 Bus Captain Worksheet. The roster header carries
+the date, `meta.busCaptain`, Group (`meta.company`), and Color
+(`meta.color`). The words "Group:", "Color:", and "Roll call" are PDF
+labels. Under that are a blank "Bus Driver Name:" line (`meta.busDriver`)
+and a blank "Return time:" line (`meta.returnTime`). Roll call is the `$`
+tip column and then one blank checkbox per `stop_N`. The PDF inserts the
+visual gap between `kind: "pair"` and `kind: "unpaired"`, then the crew
+footer.
 
-- Print `meta.busLabel`, `meta.flightDate` (formatted), `meta.stops`, and
-  `meta.busCaptain` in the header. The words "Group:", "Color:", and
-  "Roll call" are PDF labels, not API fields.
-- Print a blank "Bus Driver Name:" line from `meta.busDriver`.
-- Print a blank "Return time:" line from `meta.returnTime`.
-- Render each `stop_N` column as an empty checkbox. Insert the blank row
-  between `kind: "pair"` and `kind: "unpaired"` while drawing.
-- CSV: one file per section, header row from `columns[].label`, data from
-  the column ids. Do not write `kind` or `meta` as CSV columns. `meta` is
-  the page header, not a data row.
+The cell-list page header is the date and the bus label, uppercased the
+way the sheet shows it (`ALPHA RED` for Alpha1). Its columns are Seat,
+Guardian Last, Guardian First, Cell number, and Notes.
 
-The Alpha Red Cell tab was not available. The cell section uses the
-issue's columns: seat, last, first, cell phone, notes.
+CSV: one file per section, header row from `columns[].label`, data from
+the column ids. Do not write `kind` or `meta` as CSV columns. `meta` is
+the page header. The report-level `warnings` list is the banner; the
+`warning` column is the CSV copy of the same text.
 
 ---
 
@@ -478,7 +544,7 @@ This plan PR does not.
 | File | Change |
 |---|---|
 | `reports/registry.js`, `reports/flight_packet.js` | New |
-| `utils/bus_label.js` | New |
+| `utils/bus_label.js`, `utils/report_labels.js` | New. `busLabel`, plus the three display tables |
 | `routes/reports.js` | `listReports`, `runReport`, `@swagger` JSDoc |
 | `models/flight.js`, `schemas/Flight.yaml` | `stops` |
 | `schemas/ReportCatalog.yaml`, `schemas/ReportResult.yaml` | New. Register in `swagger/swagger.js` |
@@ -509,19 +575,27 @@ loosening an assertion is not.
 - `Alpha1`–`Alpha5` and `Bravo1`–`Bravo5` map to Red, White, Blue, Green, Gold. `Alpha4` is `Alpha Green`.
 - `" Alpha4 "` trims. `None`, `""`, `null`, `undefined`, `alpha4`, `Alpha 4`, and `Alpha6` return `""`.
 
+`test/report_labels.test.js` (new):
+
+- The exported tables are the decision 6 maps: Vietnam/Korea/Cold War/Gulf War, and Army/Air Force/Navy/Marines/Coast Guard.
+- `conflictCode("Vietnam")` is `VN`. `conflictCode("WWII")`, `conflictCode("Afghanistan")`, and `conflictCode("Iraq")` return the stored value. Empty returns `""`.
+- `branchCode("Marines")` is `M`, `branchCode("Coast Guard")` is `CG`, and `branchCode("Unknown")` returns `Unknown`.
+- `medLevelLabel("1")` is `1.0`, `"3.5"` is `3.5`, `"4"` is `4.0`. A non-numeric string is returned as stored. Empty returns `""`.
+
 `test/flight.test.js` (extend the model):
 
-- Omitted `stops` becomes `{ alpha: [], bravo: [] }`, and `toJSON` writes it.
-- Order is kept. `$`, `IAD`, `L/K/V`, and `FDR/MLK` pass. Padding is trimmed.
-- 12 labels pass. 13 fails. 24 characters pass. 25 fails.
-- Empty string, non-string item, non-array, extra key, and a non-object `stops` fail with `Validation failed`.
+- Omitted `stops` on construct becomes `{ alpha: [], bravo: [] }`, and `toJSON` writes it.
+- Order is kept. `IAD`, `911` (including a numeric `911`), `L/K/V`, and `FDR/MLK` pass. Padding is trimmed.
+- 10 labels pass. 11 fails. 16 characters pass. 17 fails. `$` fails.
+- Empty string, a non-number non-string item, non-array, extra key, a missing `alpha` or `bravo` when `stops` is present, and a non-object `stops` fail with `Validation failed`.
 - A flight that was valid before this field still validates.
 
 `test/flights.test.js` (extend the routes):
 
 - `GET /flights/{id}` returns stored `stops`, and empty arrays when the stored doc has no `stops`.
-- `PUT` persists `stops` and returns them. A body that omits `stops` stores empty arrays and does not keep the previous labels.
-- Invalid `stops` is `400` and does not PUT to CouchDB.
+- **Replace:** `PUT` with `stops` writes the new lists and returns them. The CouchDB body has those lists.
+- **Omit:** `PUT` whose body has no `stops` key writes the previously stored lists, not `{ alpha: [], bravo: [] }`.
+- Invalid `stops`, including `$` and `stops: null`, is `400` and does not PUT to CouchDB.
 - `GET /flights` (the list) has no `stops` key.
 - Not-found and not-a-flight responses stay 404 and 400.
 
@@ -531,14 +605,15 @@ loosening an assertion is not.
 - `meta.busLabel`, `company`, and `color` come from `busLabel`. `busDriver` and `returnTime` are `""`.
 - A paired guardian on the same bus is on the veteran's row. Rows sort by veteran last, then first.
 - `veteranFirst` is `VetFirst (Nickname)` with a nickname and `VetFirst` without.
-- Conflict, branch, and med level use the decision 6 table, including `3.5` staying `3.5` and `1` becoming `1.0`.
+- Conflict, branch, and med level go through `report_labels.js`, including `1` → `1.0` and an unmapped era left as stored.
 - Unpaired guardians follow, with `kind: "unpaired"` and blank veteran columns. No spacer row is emitted.
-- A guardian on a different bus is not on the veteran's row, and is unpaired on their own bus.
+- A guardian on a different bus: the builder calls `FlightDetailPair.checkBusMismatch` (a sinon spy asserts the call). The response is still `200`. The veteran row has blank guardian columns and a `warning`. The guardian is `kind: "unpaired"` on their bus with the same `warning`. `warnings` contains that string once. A same-bus pair has `warning: ""` and `warnings: []`.
+- A guardian id that is not on the flight leaves blank guardian columns and adds no warning.
 - Two veterans with one guardian: two roster rows, one cell row.
-- Cell columns are seat, last, first, `phone_mbl`, and `notes: ""`. Crew and paired guardians are included. Sort is last, then first.
-- Bus Captain is `meta.busCaptain` (`First Last`) and is not a crew row. Other positions use the stored string, in `VALID_CREW_POSITIONS` order.
+- Cell columns are the guardian's own seat, last, first, `phone_mbl`, and `notes: ""`. Crew, paired guardians, and unpaired guardians are included. Sort is last, then first.
+- Bus Captain is `meta.busCaptain` (`First Last`) and is not a crew row. Other positions use the stored string, in `VALID_CREW_POSITIONS` order, including a legacy `"Medical Lead"` printed unchanged.
 - A Fly Ahead guardian with no veteran on the bus is both an unpaired roster row and a crew row.
-- `stops.alpha` becomes `stop_1`… columns on an Alpha roster only, every cell `""`. A Bravo bus uses `stops.bravo`. Empty stops add no columns.
+- Every roster has a `tip` column labeled `$` with blank cells, and it is not produced from `stops`. `stops.alpha` becomes `stop_1`… on an Alpha roster only. A Bravo bus uses `stops.bravo`, including a list of 6. Empty stops add no `stop_N` columns.
 - `Removed` and `Deceased` are excluded. `Flown` and `nofly` are included.
 - A view row with no `doc` is skipped. A second emit of the same guardian does not duplicate the cell row.
 
@@ -581,26 +656,22 @@ is not touched. The OpenAPI assertion that pins `2.1.0` stays.
 
 ## 10. Decisions
 
-Each one is open. The recommendation is what the tests in Section 8 pin,
-unless a maintainer changes it before the tests are written.
+Steve decided these. The tests in Section 8 pin them.
 
-1. **Bus Captain in the header.** The worksheet prints a name; the issue text does not. Recommend `meta.busCaptain` is the `First Last` of every guardian on that bus whose `crew.crew_position` is `Bus Captain`, sorted by last name, joined with `", "`. It is `""` when there is none. Those guardians are not repeated in the crew section.
-2. **Roll-call columns.** The worksheet has one blank checkbox column per stop, with the stop label (the first is often `$`) as the header. Recommend one roster column `stop_1`, `stop_2`, … per entry of that company's `stops`, `type: "string"`, every cell `""`. The API does not store check marks. The UI draws the "Roll call" label and the boxes.
-3. **Return time.** The worksheet has a blank "Return time:" line. Recommend `meta.returnTime` is always `""`. It is not a column and it is not stored.
-4. **Unpaired guardians.** The worksheet lists them under the paired rows (for example fly-ahead staff), with only the guardian name filled. Recommend roster rows with `kind: "pair"` first, then `kind: "unpaired"`, veteran columns `""`. The API emits no blank spacer row.
-5. **Crew footer labels.** The worksheet footer shows "Medical Lead", "PR", "Tour Lead", and "VIP Photo". The stored enum is Bus Captain, Tour Lead, Medical Team, PR, Fly Ahead, Photographer. Recommend the crew section prints `crew.crew_position` verbatim, in that enum order, then any legacy value that is not in the enum. No alias table: Medical Team stays "Medical Team", Photographer stays "Photographer". A guardian with a crew position still occupies their roster row (paired or unpaired) and also appears in the footer, except a Bus Captain, who is only in `meta.busCaptain`.
-6. **Conflict, branch, and med-level display.** The documents store `Vietnam`, `Army`, and `"1"`. The worksheet shows `VN`, `A` / `AF` / `N`, and `1.0` / `3.5`. Recommend the report applies this map and the UI does not:
+1. **DECIDED. Bus Captain in the header.** `meta.busCaptain` is the `First Last` of every guardian on that bus whose `crew.crew_position` is `Bus Captain`, sorted by last name, joined with `", "`. It is `""` when there is none. Those guardians are not in the crew section.
+2. **DECIDED. Roll-call columns.** One blank roster column per stop, header = the stop label, every cell `""`. Nothing is stored. The fixed `$` column in front of those columns is the driver tip, not a stop (Section 4).
+3. **DECIDED. Return time.** `meta.returnTime` is always `""`. It is a blank line, not a column and not stored.
+4. **DECIDED. Unpaired guardians.** They follow the paired rows, with `kind: "unpaired"` and blank veteran columns. The API emits no spacer row.
+5. **DECIDED. Crew footer.** The footer prints `crew.crew_position` as stored, in `VALID_CREW_POSITIONS` order, then any legacy value. The Nov 7 sheet shows phrases such as "Medical Lead" and "VIP Photo"; those print only when that is the stored string. There is no alias table. A crew guardian keeps their roster row and also appears in the footer, except a Bus Captain, who is only in the header.
+6. **DECIDED. Display codes.** `utils/report_labels.js`, next to `busLabel`, holds three frozen tables and three functions. The UI does not remap.
 
    | Stored `vet_type` | Cell |
    |---|---|
-   | WWII | WWII |
-   | Korea | K |
    | Vietnam | VN |
+   | Korea | K |
    | Cold War | CW |
    | Gulf War | GW |
-   | Afghanistan | AFG |
-   | Iraq | IRQ |
-   | Other | O |
+   | anything else, including WWII, Afghanistan, Iraq, Other | the stored value |
 
    | Stored `service.branch` | Cell |
    |---|---|
@@ -609,26 +680,48 @@ unless a maintainer changes it before the tests are written.
    | Navy | N |
    | Marines | M |
    | Coast Guard | CG |
-   | Unknown or empty | `""` |
+   | anything else, including Unknown | the stored value |
 
    | Stored `medical.level` | Cell |
    |---|---|
    | `1`, `2`, `3`, `4` | `1.0`, `2.0`, `3.0`, `4.0` |
    | `3.5` | `3.5` |
    | empty | `""` |
+   | any other number | that number with one decimal |
+   | any other non-numeric string | the stored value |
 
-   The worksheet sample only shows Vietnam and Army / Air Force / Navy. Marines (`M`), Coast Guard (`CG`), and the era codes other than `VN` need confirmation. An unknown stored value becomes `""`.
-7. **Cell phone.** Recommend `address.phone_mbl` only. No fallback to `phone_day` or `phone_eve`. A missing number is `""`.
-8. **Who is included.** Recommend every Veteran and Guardian on that colored bus, in any `flight.status` except `Removed` and `Deceased`, including `nofly` and `Flown`. `bus` of `None` or any value `busLabel` does not recognize produces no section. A flight that then has no sections is `200` with `"sections": []`.
-9. **Pairing across buses.** Recommend same-bus pairing only. The guardian id is `veteran.guardian.id`. When that guardian is on a different bus, the veteran row has blank guardian columns and the guardian is `kind: "unpaired"` on their own bus. Flight detail already flags a bus mismatch; this report does not add a mismatch field.
-10. **Stops on the flight list, and a PUT that omits them.** Recommend `GET /flights` stays a summary without `stops`. `GET` and `PUT /flights/{id}` round-trip `stops`. PUT remains a full-document replace: a body that omits `stops` stores two empty arrays. The edit form has to send the labels it loaded.
+7. **DECIDED. Cell phone.** `address.phone_mbl` only. No fallback to `phone_day` or `phone_eve`. A missing number is `""`.
+8. **DECIDED. Who is included.** Every Veteran and Guardian on that colored bus, except `Removed` and `Deceased`, including `nofly` and `Flown`. By print time everyone has a bus. `None` or an unrecognized bus is an edge case: no section. An empty result is `200` with `"sections": []` and `"warnings": []`.
+9. **DECIDED. Cross-bus pairing is a validation error, and the report still renders.** Same-bus pairs share a row. A guardian on a different bus is shown on their own bus with blank partner columns. Each affected row has a `warning` string, and the response has one copy of that string in `warnings` for the banner. The comparison is `FlightDetailPair.checkBusMismatch` (Section 5.3). A paired guardian who is not on the flight leaves blank partner columns and adds no warning.
+10. **DECIDED. Omitting `stops` on PUT keeps the stored lists.** Sending `stops` replaces both arrays. `GET /flights` (the list) stays a summary and does not gain `stops`. Tests cover omit and replace (Section 8).
 
 ---
 
-## 11. Sequence
+## 11. Future reports
 
-1. A maintainer approves this plan and settles Section 10. The display maps in decision 6 are the ones most likely to change.
+Not in #170. The same registry can add them later. Each is one report id,
+`exports:read`, param `flightId`, and one section.
+
+| Report | Columns |
+|---|---|
+| Meal Needs | name, role, bus, dietary type |
+| Email Addresses | name, email, bus |
+
+Contact Sheet and Itinerary were on the same workbook and stay out of
+scope until a later issue names them.
+
+---
+
+## 12. Open question
+
+1. **Cell-list Notes.** The Nov 7 cell tabs show free text such as `CPR` and `MEDICAL TEAM - TRAINING`. The guardian document has several free-text fields and none is this column: `medical.experience`, `flight.training_notes`, and `notes.other` ([models/guardian.js](../models/guardian.js)). Those examples do not fall on one field. **Until this is decided, `notes` is `""` on every cell row so the captain can write it in.** No new stored field.
+
+---
+
+## 13. Sequence
+
+1. Section 10 is decided. Section 12 can stay blank in the first implementation.
 2. On the implementation PR, write the Section 8 tests first and confirm they fail because the module or the route is absent.
-3. Implement in the order: `busLabel`, flight `stops`, the registry and the pure builder, the routes, then permissions, OpenAPI, `.c8rc.json`, README, and the authorization-plan row.
+3. Implement in the order: `busLabel` and `report_labels`, flight `stops` (including preserve-on-omit), the registry and the pure builder, the routes, then permissions, OpenAPI, `.c8rc.json`, README, and the authorization-plan row.
 4. `npm test` and `node --check` on the changed `.js` files. No design-doc deploy.
 5. The dev-database comparison in Section 8.
