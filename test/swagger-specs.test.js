@@ -134,7 +134,8 @@ describe('OpenAPI spec generation', () => {
             ['/exports/flight', 'get'],
             ['/waitlist', 'get'],
             ['/recent-activity', 'get'],
-            ['/review/applications', 'get']
+            ['/review/applications', 'get'],
+            ['/review/applications/{id}/possible-matches', 'get']
         ];
 
         for (const [path, method] of operations) {
@@ -190,7 +191,8 @@ describe('OpenAPI spec generation', () => {
             ['/review/applications/{id}', 'get'],
             ['/review/applications/{id}', 'put'],
             ['/review/applications/{id}/status', 'patch'],
-            ['/review/applications/{id}/accept', 'post']
+            ['/review/applications/{id}/accept', 'post'],
+            ['/review/applications/{id}/possible-matches', 'get']
         ];
 
         for (const [path, method] of operations) {
@@ -374,6 +376,46 @@ describe('OpenAPI spec generation', () => {
         expect(notes.parameters).to.deep.equal(apparel.parameters);
         expect(notes.requestBody).to.deep.equal(apparel.requestBody);
         expect(notes.responses).to.deep.equal(apparel.responses);
+    });
+
+    it('documents possible matches for an application under review', () => {
+        expect(specs.info.version).to.equal('2.1.0');
+
+        const operation = specs.paths['/review/applications/{id}/possible-matches']?.get;
+        expect(operation, 'missing GET /review/applications/{id}/possible-matches').to.be.an('object');
+        expect(operation['x-required-permission']).to.equal('applications:review');
+        expect(operation['x-required-permission']).to.equal(
+            specs.paths['/review/applications/{id}'].get['x-required-permission']
+        );
+        expect(operation.security).to.deep.equal([{ GoogleAuth: [] }]);
+
+        const parameters = operation.parameters || [];
+        expect(parameters.filter((parameter) => parameter.in === 'query')).to.deep.equal([]);
+        expect(operation.responses).to.include.all.keys('200', '400', '401', '403', '404', '500', '503');
+        expect(operation.responses['400'].description).to.include('Invalid document id');
+
+        const schema = specs.components?.schemas?.PossibleMatches;
+        const matchSchema = specs.components?.schemas?.PossibleMatch;
+        expect(schema, 'missing PossibleMatches schema').to.be.an('object');
+        expect(matchSchema, 'missing PossibleMatch schema').to.be.an('object');
+        expect(operation.responses['200'].content['application/json'].schema.$ref)
+            .to.equal('#/components/schemas/PossibleMatches');
+        expect(schema.required).to.have.members(['threshold', 'matches']);
+        expect(schema.properties.threshold.type).to.equal('integer');
+        expect(schema.properties.matches.type).to.equal('array');
+        expect(schema.properties.matches.maxItems).to.equal(10);
+        expect(schema.properties.matches.items.$ref).to.equal('#/components/schemas/PossibleMatch');
+        expect(matchSchema.required).to.have.members([
+            'source', 'id', 'type', 'name', 'score', 'reasons', 'crossType'
+        ]);
+        expect(matchSchema.properties.source.enum).to.deep.equal(['main', 'review']);
+        expect(matchSchema.properties.type.enum).to.deep.equal([
+            'Veteran', 'Guardian', 'VeteranApp', 'GuardianApp'
+        ]);
+        expect(matchSchema.properties.score.type).to.equal('integer');
+        expect(matchSchema.properties.reasons.type).to.equal('array');
+        expect(matchSchema.properties.reasons.items.type).to.equal('string');
+        expect(matchSchema.properties.crossType.type).to.equal('boolean');
     });
 
     it('documents guardian crew and flight-detail crew', () => {

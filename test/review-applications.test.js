@@ -1294,4 +1294,55 @@ describe('Review Applications Route Handlers', () => {
             expect(res.json.firstCall.args[0].error).to.equal('Failed to create application');
         });
     });
+
+    describe('missing request body', () => {
+        it('treats a missing intake body as an empty object', async () => {
+            req.body = undefined;
+
+            await createReviewApplication(req, res);
+
+            expect(global.fetch.called).to.be.false;
+            expect(res.status.calledWith(400)).to.be.true;
+            expect(res.json.firstCall.args[0].error).to.equal(
+                'Application type must be VeteranApp or GuardianApp'
+            );
+        });
+
+        it('lists an empty page when the view omits rows', async () => {
+            global.fetch.resolves({
+                ok: true,
+                status: 200,
+                json: async () => ({ total_rows: 0, offset: 0 })
+            });
+
+            await listReviewApplications(req, res);
+
+            expect(res.status.calledWith(200)).to.be.true;
+            expect(res.json.firstCall.args[0].rows).to.deep.equal([]);
+        });
+
+        it('treats a missing update body as an empty object', async () => {
+            req.body = undefined;
+            global.fetch.resolves({
+                ok: true,
+                status: 200,
+                json: async () => buildVeteranAppFixture()
+            });
+
+            await updateReviewApplication(req, res);
+
+            expect(res.status.calledWith(400)).to.be.true;
+            expect(res.json.firstCall.args[0].error).to.include('Validation failed');
+        });
+
+        it('rejects a missing status body', async () => {
+            req.body = undefined;
+
+            await updateReviewApplicationStatus(req, res);
+
+            expect(global.fetch.called).to.be.false;
+            expect(res.status.calledWith(400)).to.be.true;
+            expect(res.json.firstCall.args[0].error).to.equal('Invalid application status');
+        });
+    });
 });

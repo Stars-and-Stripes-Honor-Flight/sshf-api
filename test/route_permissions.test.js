@@ -1,6 +1,7 @@
 import { expect } from 'chai';
 import { app } from '../index.js';
 import { requirePermission } from '../utils/auth.js';
+import { dbSession, reviewDbSession } from '../utils/db.js';
 import { ROUTE_PERMISSIONS, permissionsForRoles } from '../utils/permissions.js';
 
 /**
@@ -199,7 +200,7 @@ describe('Phase 3 route permissions', () => {
                     }
                 });
                 const dataRoutes = mounted.filter((route) => route.key !== 'GET /openapi.json');
-                expect(dataRoutes).to.have.length(64);
+                expect(dataRoutes).to.have.length(65);
                 for (const route of dataRoutes) {
                     expect(['authenticate', 'authenticateIntake'], route.key).to.include(route.name);
                 }
@@ -441,6 +442,33 @@ describe('Phase 3 route permissions', () => {
             expect(names.slice(0, 3)).to.deep.equal(siblingNames.slice(0, 3));
             expect(names[3]).to.equal('updateVeteranMailCallNotes');
             expect(route.stack[1].handle.requiredPermissions).to.deep.equal(['records:write']);
+        });
+    });
+
+    describe('GET /review/applications/:id/possible-matches', () => {
+        it('requires applications:review, same as GET /review/applications/:id', () => {
+            expect(ROUTE_PERMISSIONS['GET /review/applications/:id/possible-matches'])
+                .to.deep.equal(['applications:review']);
+            expect(ROUTE_PERMISSIONS['GET /review/applications/:id/possible-matches'])
+                .to.deep.equal(ROUTE_PERMISSIONS['GET /review/applications/:id']);
+        });
+
+        it('mounts authenticate, requirePermission, both database sessions, and listPossibleMatches', () => {
+            const route = listRoutes().find((item) => (
+                item.key === 'GET /review/applications/:id/possible-matches'
+            ));
+            expect(route, 'GET /review/applications/:id/possible-matches is mounted').to.exist;
+            expect(route.stack.map((layer) => layer.handle.name)).to.deep.equal([
+                'authenticate',
+                'requirePermission',
+                'session',
+                'session',
+                'listPossibleMatches'
+            ]);
+            expect(route.stack[1].handle.requiredPermissions).to.deep.equal(['applications:review']);
+            expect(route.stack[2].handle).to.equal(dbSession);
+            expect(route.stack[3].handle).to.equal(reviewDbSession);
+            expect(route.stack[4].handle.name).to.equal('listPossibleMatches');
         });
     });
 });

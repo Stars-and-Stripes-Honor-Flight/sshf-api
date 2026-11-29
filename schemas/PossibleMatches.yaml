@@ -1,0 +1,12 @@
+type: object
+required:
+  - threshold
+  - matches
+properties:
+  threshold:
+    type: integer
+  matches:
+    type: array
+    maxItems: 10
+    items:
+      $ref: '#/components/schemas/PossibleMatch'

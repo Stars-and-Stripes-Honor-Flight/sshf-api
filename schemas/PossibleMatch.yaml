@@ -1,0 +1,34 @@
+type: object
+required:
+  - source
+  - id
+  - type
+  - name
+  - score
+  - reasons
+  - crossType
+properties:
+  source:
+    type: string
+    enum:
+      - main
+      - review
+  id:
+    type: string
+  type:
+    type: string
+    enum:
+      - Veteran
+      - Guardian
+      - VeteranApp
+      - GuardianApp
+  name:
+    type: string
+  score:
+    type: integer
+  reasons:
+    type: array
+    items:
+      type: string
+  crossType:
+    type: boolean

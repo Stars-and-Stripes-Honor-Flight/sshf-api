@@ -80,7 +80,8 @@ import {
     retrieveReviewApplication,
     updateReviewApplication,
     updateReviewApplicationStatus,
-    acceptReviewApplication
+    acceptReviewApplication,
+    listPossibleMatches
 } from './routes/review-applications.js';
 
 const app = express();
@@ -264,6 +265,7 @@ app.get("/exports/tourlead", authenticate, requireRoutePermission('GET', '/expor
 app.post("/review/applications", authenticateIntake, reviewDbSession, createReviewApplication);
 app.get("/review/applications", authenticate, requireRoutePermission('GET', '/review/applications'), reviewDbSession, listReviewApplications);
 app.get("/review/applications/:id", authenticate, requireRoutePermission('GET', '/review/applications/:id'), reviewDbSession, retrieveReviewApplication);
+app.get("/review/applications/:id/possible-matches", authenticate, requireRoutePermission('GET', '/review/applications/:id/possible-matches'), dbSession, reviewDbSession, listPossibleMatches);
 app.put("/review/applications/:id", authenticate, requireRoutePermission('PUT', '/review/applications/:id'), reviewDbSession, updateReviewApplication);
 app.patch("/review/applications/:id/status", authenticate, requireRoutePermission('PATCH', '/review/applications/:id/status'), reviewDbSession, updateReviewApplicationStatus);
 // Accept copies into the logistics database, so it needs both database sessions.
