@@ -139,6 +139,13 @@ describe('possible match score', () => {
             expect(hasGroup(['robert', 'bob', 'rob']), 'robert/bob/rob').to.equal(true);
             expect(hasGroup(['william', 'bill', 'will']), 'william/bill/will').to.equal(true);
         });
+
+        it('trims last-name and phone keys the same way the scorer compares them', async () => {
+            const mod = await loadScorer();
+            expect(mod.lastNameMatchKey('\tO\'Brien\u00A0')).to.equal('obrien');
+            expect(mod.phoneMatchKey('\t(608) 555-1234\u00A0')).to.equal('6085551234');
+            expect(mod.phoneMatchKey(6085551234)).to.equal('6085551234');
+        });
     });
 
     describe('scorePossibleMatch', () => {
@@ -149,6 +156,22 @@ describe('possible match score', () => {
                 candidate: person({ last: 'Obrien' }),
                 score: WEIGHTS.lastName,
                 reasons: ['same last name'],
+                crossType: false
+            },
+            {
+                title: 'trims tab and non-breaking space from last names before comparing',
+                application: reviewApp({ 'Last-Name': '\tO\'Brien\u00A0' }),
+                candidate: person({ last: 'Obrien' }),
+                score: WEIGHTS.lastName,
+                reasons: ['same last name'],
+                crossType: false
+            },
+            {
+                title: 'trims tab and non-breaking space from phones before comparing',
+                application: reviewApp({ 'Primary-Phone': '\t(608) 555-1234\u00A0' }),
+                candidate: person({ phone_day: '6085551234' }),
+                score: WEIGHTS.phone,
+                reasons: ['same phone'],
                 crossType: false
             },
             {
@@ -240,9 +263,33 @@ describe('possible match score', () => {
                 crossType: false
             },
             {
-                title: 'scores WILL/william as an exact first name',
+                title: 'scores WILL/william as a nickname match',
                 application: reviewApp({ 'First-Name': 'WILL' }),
                 candidate: person({ first: 'william' }),
+                score: WEIGHTS.nickname,
+                reasons: ['nickname match'],
+                crossType: false
+            },
+            {
+                title: 'scores william/WILL as the same nickname match',
+                application: reviewApp({ 'First-Name': 'william' }),
+                candidate: person({ first: 'WILL' }),
+                score: WEIGHTS.nickname,
+                reasons: ['nickname match'],
+                crossType: false
+            },
+            {
+                title: 'scores WILL/will as an exact first name',
+                application: reviewApp({ 'First-Name': 'WILL' }),
+                candidate: person({ first: 'will' }),
+                score: WEIGHTS.firstName,
+                reasons: ['same first name'],
+                crossType: false
+            },
+            {
+                title: 'scores will/WILL as an exact first name',
+                application: reviewApp({ 'First-Name': 'will' }),
+                candidate: person({ first: 'WILL' }),
                 score: WEIGHTS.firstName,
                 reasons: ['same first name'],
                 crossType: false
@@ -368,6 +415,22 @@ describe('possible match score', () => {
                 crossType: false
             },
             {
+                title: 'scores a blank first name plus nickname Bob against first name Bob as a nickname',
+                application: reviewApp({ 'First-Name': '', Nickname: 'Bob' }),
+                candidate: person({ first: 'Bob' }),
+                score: WEIGHTS.nickname,
+                reasons: ['nickname match'],
+                crossType: false
+            },
+            {
+                title: 'scores a blank candidate first name plus nickname Bob against first name Bob as a nickname',
+                application: reviewApp({ 'First-Name': 'Bob' }),
+                candidate: person({ first: '', nickname: 'Bob' }),
+                score: WEIGHTS.nickname,
+                reasons: ['nickname match'],
+                crossType: false
+            },
+            {
                 title: 'trims a stored nickname before matching it to a first name',
                 application: reviewApp({ 'First-Name': 'Xavier', Nickname: ' Bob ' }),
                 candidate: person({ first: 'bob' }),
@@ -439,6 +502,14 @@ describe('possible match score', () => {
                 title: 'ignores a swapped month that is not a real date',
                 application: reviewApp({ 'Date-Of-Birth': '05/17/1948' }),
                 candidate: person({ birth_date: '1948-17-05' }),
+                score: 0,
+                reasons: [],
+                crossType: false
+            },
+            {
+                title: 'does not score two different valid birth dates',
+                application: reviewApp({ 'Date-Of-Birth': '05/17/1948' }),
+                candidate: person({ birth_date: '1949-06-18' }),
                 score: 0,
                 reasons: [],
                 crossType: false
@@ -672,6 +743,14 @@ describe('possible match score', () => {
                 candidate: person({ type: 'Veteran' }),
                 score: 0,
                 reasons: [],
+                crossType: false
+            },
+            {
+                title: 'does not flag an unknown document type',
+                application: person({ _id: 'flight-1', type: 'Flight', email: 'a@b.co' }),
+                candidate: person({ type: 'Other', email: 'a@b.co' }),
+                score: WEIGHTS.email,
+                reasons: ['same email'],
                 crossType: false
             },
             {

@@ -388,6 +388,212 @@ describe('GET /review/applications/:id/possible-matches', () => {
             expect(message).to.not.include('/hf/_design/basic/_view/match_by_last_name?');
         });
 
+        it('logs a failed match view without the query string or credentials', async () => {
+            const savedUrl = process.env.DB_URL;
+            process.env.DB_URL = 'http://secret-user:secret-pass@main:5984';
+            const errorLog = sinon.stub(console, 'error');
+            const doc = applicationDoc({ 'Last-Name': 'Smith', 'Primary-Phone': '', 'Mobile-Phone': '' });
+            global.fetch = sinon.stub().callsFake(async (url) => {
+                const parsed = new URL(String(url));
+                if (!parsed.pathname.includes('/_view/')) {
+                    const expectedPath = `/hf_apps/${encodeURIComponent(doc._id)}`;
+                    if (parsed.pathname === expectedPath) {
+                        return { ok: true, status: 200, json: async () => doc };
+                    }
+                    return { ok: false, status: 404, json: async () => ({ error: 'not_found' }) };
+                }
+                if (parsed.pathname.includes('/_design/basic/_view/match_by_last_name')) {
+                    return {
+                        ok: false,
+                        status: 404,
+                        json: async () => ({ error: 'not_found', reason: 'missing_named_view' })
+                    };
+                }
+                return { ok: true, status: 200, json: async () => ({ rows: [] }) };
+            });
+
+            try {
+                await callHandler(req, res);
+            } finally {
+                process.env.DB_URL = savedUrl;
+            }
+
+            const logged = errorLog.args.map((args) => args.map((part) => (
+                typeof part === 'string' ? part : JSON.stringify(part)
+            )).join(' ')).join('\n');
+            expect(logged).to.include('hf');
+            expect(logged).to.include('_design/basic/_view/match_by_last_name');
+            expect(logged).to.not.include('?');
+            expect(logged).to.not.include('smith');
+            expect(logged).to.not.include('secret-user');
+            expect(logged).to.not.include('secret-pass');
+            expect(res.json.firstCall.args[0].error).to.not.include('secret-user');
+            expect(res.json.firstCall.args[0].error).to.not.include('secret-pass');
+        });
+
+        it('reports an HTML error body once, with the database, view, and status', async () => {
+            const doc = applicationDoc({ 'Last-Name': 'Smith', 'Primary-Phone': '', 'Mobile-Phone': '' });
+            let reads = 0;
+            global.fetch = sinon.stub().callsFake(async (url) => {
+                const parsed = new URL(String(url));
+                if (!parsed.pathname.includes('/_view/')) {
+                    const expectedPath = `/hf_apps/${encodeURIComponent(doc._id)}`;
+                    if (parsed.pathname === expectedPath) {
+                        return { ok: true, status: 200, json: async () => doc };
+                    }
+                    return { ok: false, status: 404, json: async () => ({ error: 'not_found' }) };
+                }
+                if (parsed.pathname.includes('/_design/basic/_view/match_by_last_name')) {
+                    return {
+                        ok: false,
+                        status: 502,
+                        json: async () => {
+                            reads += 1;
+                            throw new Error('Unexpected token <');
+                        }
+                    };
+                }
+                return { ok: true, status: 200, json: async () => ({ rows: [] }) };
+            });
+
+            await callHandler(req, res);
+
+            expect(reads).to.equal(1);
+            expect(res.status.calledWith(500)).to.be.true;
+            expect(res.json.firstCall.args[0].error).to.equal(
+                'Failed to query hf/_design/basic/_view/match_by_last_name (502)'
+            );
+        });
+
+        it('reports an error-only JSON body once, including the error name', async () => {
+            const doc = applicationDoc({ 'Last-Name': 'Smith', 'Primary-Phone': '', 'Mobile-Phone': '' });
+            let reads = 0;
+            global.fetch = sinon.stub().callsFake(async (url) => {
+                const parsed = new URL(String(url));
+                if (!parsed.pathname.includes('/_view/')) {
+                    const expectedPath = `/hf_apps/${encodeURIComponent(doc._id)}`;
+                    if (parsed.pathname === expectedPath) {
+                        return { ok: true, status: 200, json: async () => doc };
+                    }
+                    return { ok: false, status: 404, json: async () => ({ error: 'not_found' }) };
+                }
+                if (parsed.pathname.includes('/_design/basic/_view/match_by_last_name')) {
+                    return {
+                        ok: false,
+                        status: 404,
+                        json: async () => {
+                            reads += 1;
+                            if (reads > 1) {
+                                throw new Error('body already read');
+                            }
+                            return { error: 'not_found' };
+                        }
+                    };
+                }
+                return { ok: true, status: 200, json: async () => ({ rows: [] }) };
+            });
+
+            await callHandler(req, res);
+
+            expect(reads).to.equal(1);
+            expect(res.json.firstCall.args[0].error).to.equal(
+                'Failed to query hf/_design/basic/_view/match_by_last_name (404): not_found'
+            );
+        });
+
+        it('returns 500 when a review database match view fails', async () => {
+            const doc = applicationDoc({ 'Last-Name': 'Smith', 'Primary-Phone': '', 'Mobile-Phone': '' });
+            global.fetch = sinon.stub().callsFake(async (url) => {
+                const parsed = new URL(String(url));
+                if (!parsed.pathname.includes('/_view/')) {
+                    const expectedPath = `/hf_apps/${encodeURIComponent(doc._id)}`;
+                    if (parsed.pathname === expectedPath) {
+                        return { ok: true, status: 200, json: async () => doc };
+                    }
+                    return { ok: false, status: 404, json: async () => ({ error: 'not_found' }) };
+                }
+                if (parsed.pathname.includes('/_design/hf-app-review/_view/match_by_last_name')) {
+                    return {
+                        ok: false,
+                        status: 404,
+                        json: async () => ({ error: 'not_found', reason: 'missing_named_view' })
+                    };
+                }
+                return { ok: true, status: 200, json: async () => ({ rows: [] }) };
+            });
+
+            await callHandler(req, res);
+
+            expect(res.status.calledWith(500)).to.be.true;
+            expect(res.json.firstCall.args[0].error).to.equal(
+                'Failed to query hf_apps/_design/hf-app-review/_view/match_by_last_name (404): missing_named_view'
+            );
+        });
+
+        it('returns 503 when the main database session fails during a view query', async () => {
+            const doc = applicationDoc({ 'Last-Name': 'Smith', 'Primary-Phone': '', 'Mobile-Phone': '' });
+            global.fetch = sinon.stub().callsFake(async (url) => {
+                const parsed = new URL(String(url));
+                if (parsed.pathname.endsWith(`/${encodeURIComponent(doc._id)}`)) {
+                    return { ok: true, status: 200, json: async () => doc };
+                }
+                if (parsed.pathname.includes('/_design/basic/')) {
+                    return { ok: false, status: 401, json: async () => ({ error: 'unauthorized' }) };
+                }
+                if (parsed.pathname.endsWith('/_session')) {
+                    return { ok: false, status: 401, json: async () => ({ error: 'unauthorized' }) };
+                }
+                return { ok: true, status: 200, json: async () => ({ rows: [] }) };
+            });
+
+            await callHandler(req, res);
+
+            expect(res.status.calledWith(503)).to.be.true;
+            expect(res.json.firstCall.args[0].error).to.include(
+                'Database session could not be established'
+            );
+        });
+
+        it('skips a null doc, a missing id, and a deleted doc', async () => {
+            const doc = applicationDoc({
+                'Last-Name': 'Smith',
+                'Primary-Phone': '',
+                'Mobile-Phone': '',
+                from_email: 'a@b.co'
+            });
+            const live = {
+                _id: 'live',
+                type: 'Veteran',
+                name: { first: 'Ann', last: 'Smith' },
+                address: { email: 'a@b.co' }
+            };
+            const deleted = {
+                _id: 'deleted',
+                _deleted: true,
+                type: 'Veteran',
+                name: { first: 'Ann', last: 'Smith' },
+                address: { email: 'a@b.co' }
+            };
+            installFetch(doc, [
+                {
+                    design: 'basic',
+                    view: 'match_by_last_name',
+                    key: 'smith',
+                    rows: [
+                        { id: 'gone', key: 'smith', value: null, doc: null },
+                        { key: 'smith', value: null, doc: { ...live, _id: 'no-id' } },
+                        { id: 'deleted', key: 'smith', value: null, doc: deleted },
+                        couchRow(live)
+                    ]
+                }
+            ]);
+
+            await callHandler(req, res);
+
+            expect(res.status.calledWith(200)).to.be.true;
+            expect(res.json.firstCall.args[0].matches.map((match) => match.id)).to.deep.equal(['live']);
+        });
+
         it('returns ranked matches and skips the current review id', async () => {
             const doc = applicationDoc();
             const veteran = {

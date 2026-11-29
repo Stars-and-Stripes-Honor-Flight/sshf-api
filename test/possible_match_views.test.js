@@ -59,6 +59,29 @@ function emitRows(mapSource, docs) {
     return rows;
 }
 
+function nestedFunctionDepths(source) {
+    const depths = [];
+    const declaration = /function(?:\s+\w+)?\s*\(/g;
+    let match;
+    let skippedOuter = false;
+    while ((match = declaration.exec(source))) {
+        if (!skippedOuter) {
+            skippedOuter = true;
+            continue;
+        }
+        let depth = 0;
+        for (let index = 0; index < match.index; index += 1) {
+            if (source[index] === '{') {
+                depth += 1;
+            } else if (source[index] === '}') {
+                depth -= 1;
+            }
+        }
+        depths.push(depth);
+    }
+    return depths;
+}
+
 function keysById(rows) {
     const byId = new Map();
     for (const row of rows) {
@@ -113,6 +136,30 @@ describe('possible match view maps', () => {
             for (const row of rows) {
                 expect(row.key, row.id).to.be.a('string');
             }
+        });
+
+        it('indexes only Veteran and Guardian documents and skips a non-string last name', () => {
+            const docs = [
+                { _id: 'vet', type: 'Veteran', name: { last: 'Smith' } },
+                { _id: 'guardian', type: 'Guardian', name: { last: 'Lee' } },
+                { _id: 'flight', type: 'Flight', name: { last: 'Smith' } },
+                { _id: 'app', type: 'VeteranApp', name: { last: 'Public' } },
+                { _id: 'blank-type', name: { last: 'Smith' } },
+                { _id: 'number-last', type: 'Veteran', name: { last: 53022 } },
+                { _id: 'object-last', type: 'Guardian', name: { last: { value: 'Lee' } } },
+                { _id: 'padded', type: 'Veteran', name: { last: '\tO\'Brien\u00A0' } }
+            ];
+            const rows = emitRows(readMap(BASIC_LAST), docs);
+            const byId = keysById(rows);
+
+            expect(byId.get('vet')).to.deep.equal(['smith']);
+            expect(byId.get('guardian')).to.deep.equal(['lee']);
+            expect(byId.get('padded')).to.deep.equal(['obrien']);
+            expect(byId.has('flight')).to.equal(false);
+            expect(byId.has('app')).to.equal(false);
+            expect(byId.has('blank-type')).to.equal(false);
+            expect(byId.has('number-last')).to.equal(false);
+            expect(byId.has('object-last')).to.equal(false);
         });
     });
 
@@ -222,6 +269,26 @@ describe('possible match view maps', () => {
             expect(byId.get('twelve-leading-1')).to.deep.equal(['114145551234']);
             expect(byId.get('seven')).to.deep.equal(['5551234']);
         });
+
+        it('indexes a numeric phone and a phone padded with tab or non-breaking space', () => {
+            const rows = emitRows(readMap(BASIC_PHONE), [
+                { _id: 'numeric', type: 'Veteran', address: { phone_day: 6085550100 } },
+                { _id: 'padded', type: 'Guardian', address: { phone_mbl: '\t608-555-0101\u00A0' } },
+                { _id: 'short-number', type: 'Veteran', address: { phone_day: 1234 } },
+                { _id: 'flight', type: 'Flight', address: { phone_day: '608-555-0199' } }
+            ]);
+            const byId = keysById(rows);
+
+            expect(byId.get('numeric')).to.deep.equal(['6085550100']);
+            expect(byId.get('padded')).to.deep.equal(['6085550101']);
+            expect(byId.has('short-number')).to.equal(false);
+            expect(byId.has('flight')).to.equal(false);
+        });
+
+        it('declares helper functions directly in the map, not inside a block', () => {
+            const depths = nestedFunctionDepths(readMap(BASIC_PHONE));
+            expect(depths.every((depth) => depth === 1), depths.join(',')).to.equal(true);
+        });
     });
 
     describe('hf-app-review match_by_last_name', () => {
@@ -250,6 +317,48 @@ describe('possible match view maps', () => {
             expect(byId.has('lower-status')).to.equal(false);
             expect(byId.has('blank')).to.equal(false);
             expect(byId.has('legacy-only')).to.equal(false);
+        });
+
+        it('does not throw when Last-Name is not a string and trims outer whitespace', () => {
+            const rows = emitRows(readMap(REVIEW_LAST), [
+                reviewDoc('padded', { 'Last-Name': '\tO\'Brien\u00A0' }),
+                reviewDoc('number', { 'Last-Name': 53022 }),
+                reviewDoc('object', { 'Last-Name': { value: 'Lee' } })
+            ]);
+            const byId = keysById(rows);
+
+            expect(byId.get('padded')).to.deep.equal(['obrien']);
+            expect(byId.has('number')).to.equal(false);
+            expect(byId.has('object')).to.equal(false);
+        });
+
+        it('treats a missing status as New only when disposition is missing or Edited', () => {
+            const rows = emitRows(readMap(REVIEW_LAST), [
+                reviewDoc('edited-new', { disposition: 'Edited', 'Last-Name': 'Smith' }),
+                reviewDoc('edited-missing', {
+                    disposition: 'Edited',
+                    app_status: undefined,
+                    'Last-Name': 'Lee'
+                }),
+                reviewDoc('edited-hold', {
+                    disposition: 'Edited',
+                    app_status: 'Hold',
+                    'Last-Name': 'Ng'
+                }),
+                reviewDoc('edited-accepted', { disposition: 'Edited', app_status: 'Accepted' }),
+                reviewDoc('other', { disposition: 'Imported', 'Last-Name': 'Smith' }),
+                reviewDoc('null-disposition', { disposition: null, 'Last-Name': 'Smith' }),
+                reviewDoc('blank-disposition', { disposition: '', 'Last-Name': 'Smith' })
+            ]);
+            const byId = keysById(rows);
+
+            expect(byId.get('edited-new')).to.deep.equal(['smith']);
+            expect(byId.get('edited-missing')).to.deep.equal(['lee']);
+            expect(byId.get('edited-hold')).to.deep.equal(['ng']);
+            expect(byId.has('edited-accepted')).to.equal(false);
+            expect(byId.has('other')).to.equal(false);
+            expect(byId.has('null-disposition')).to.equal(false);
+            expect(byId.has('blank-disposition')).to.equal(false);
         });
     });
 
@@ -324,6 +433,44 @@ describe('possible match view maps', () => {
             expect(byId.get('eleven-other')).to.deep.equal(['24145551234']);
             expect(byId.get('twelve-leading-1')).to.deep.equal(['114145551234']);
             expect(byId.get('seven')).to.deep.equal(['5551234']);
+        });
+
+        it('indexes a numeric phone and a phone padded with tab or non-breaking space', () => {
+            const rows = emitRows(readMap(REVIEW_PHONE), [
+                reviewDoc('numeric', { 'Primary-Phone': 6085550100, 'Mobile-Phone': '' }),
+                reviewDoc('padded', { 'Primary-Phone': '\t608-555-0101\u00A0', 'Mobile-Phone': '' }),
+                reviewDoc('short-number', { 'Primary-Phone': 1234, 'Mobile-Phone': '' })
+            ]);
+            const byId = keysById(rows);
+
+            expect(byId.get('numeric')).to.deep.equal(['6085550100']);
+            expect(byId.get('padded')).to.deep.equal(['6085550101']);
+            expect(byId.has('short-number')).to.equal(false);
+        });
+
+        it('treats a missing status as New only when disposition is missing or Edited', () => {
+            const rows = emitRows(readMap(REVIEW_PHONE), [
+                reviewDoc('edited-missing', {
+                    disposition: 'Edited',
+                    app_status: undefined,
+                    'Primary-Phone': '608-555-0100',
+                    'Mobile-Phone': ''
+                }),
+                reviewDoc('other', {
+                    disposition: 'Imported',
+                    'Primary-Phone': '608-555-0199',
+                    'Mobile-Phone': ''
+                })
+            ]);
+            const byId = keysById(rows);
+
+            expect(byId.get('edited-missing')).to.deep.equal(['6085550100']);
+            expect(byId.has('other')).to.equal(false);
+        });
+
+        it('declares helper functions directly in the map, not inside a block', () => {
+            const depths = nestedFunctionDepths(readMap(REVIEW_PHONE));
+            expect(depths.every((depth) => depth === 1), depths.join(',')).to.equal(true);
         });
     });
 });
