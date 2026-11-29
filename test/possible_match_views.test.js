@@ -10,11 +10,14 @@
  * Last-name keys are lowercased with the same punctuation strip as
  * all_by_name: apostrophes, periods, and spaces. Hyphens stay.
  * Phone keys are digits only. A phone is emitted when the raw value is
- * longer than 4 characters and contains at least one digit. The basic
- * phone view emits day, evening, and mobile, including when an earlier
- * phone is present. The review views read Last-Name, Primary-Phone, and
- * Mobile-Phone and emit only for app_status New or Hold. A missing
- * app_status is treated as New, matching ReviewApplication.
+ * longer than 4 characters and contains at least one digit. An 11-digit
+ * key that starts with 1 drops that leading 1. A 10-digit key is
+ * unchanged, including one that already starts with 1. Every other
+ * length is unchanged. The basic phone view emits day, evening, and
+ * mobile, including when an earlier phone is present. The review views
+ * read Last-Name, Primary-Phone, and Mobile-Phone and emit only for
+ * app_status New or Hold. A missing app_status is treated as New,
+ * matching ReviewApplication.
  */
 import { expect } from 'chai';
 import { existsSync, readFileSync } from 'node:fs';
@@ -170,6 +173,55 @@ describe('possible match view maps', () => {
             expect(byId.has('p8')).to.equal(false);
             expect(byId.has('p9')).to.equal(false);
         });
+
+        it('folds one leading 1 from an 11-digit phone and leaves other lengths unchanged', () => {
+            const rows = emitRows(readMap(BASIC_PHONE), [
+                {
+                    _id: 'fold-day',
+                    type: 'Veteran',
+                    address: { phone_day: '1-414-555-1234' }
+                },
+                {
+                    _id: 'fold-eve',
+                    type: 'Guardian',
+                    address: { phone_eve: '14145551234' }
+                },
+                {
+                    _id: 'fold-mbl',
+                    type: 'Veteran',
+                    address: { phone_mbl: '+1 (414) 555-1234' }
+                },
+                {
+                    _id: 'ten-leading-1',
+                    type: 'Veteran',
+                    address: { phone_day: '155-555-0100' }
+                },
+                {
+                    _id: 'eleven-other',
+                    type: 'Veteran',
+                    address: { phone_day: '2-414-555-1234' }
+                },
+                {
+                    _id: 'twelve-leading-1',
+                    type: 'Veteran',
+                    address: { phone_day: '114145551234' }
+                },
+                {
+                    _id: 'seven',
+                    type: 'Veteran',
+                    address: { phone_mbl: '555-1234' }
+                }
+            ]);
+            const byId = keysById(rows);
+
+            expect(byId.get('fold-day')).to.deep.equal(['4145551234']);
+            expect(byId.get('fold-eve')).to.deep.equal(['4145551234']);
+            expect(byId.get('fold-mbl')).to.deep.equal(['4145551234']);
+            expect(byId.get('ten-leading-1')).to.deep.equal(['1555550100']);
+            expect(byId.get('eleven-other')).to.deep.equal(['24145551234']);
+            expect(byId.get('twelve-leading-1')).to.deep.equal(['114145551234']);
+            expect(byId.get('seven')).to.deep.equal(['5551234']);
+        });
     });
 
     describe('hf-app-review match_by_last_name', () => {
@@ -243,6 +295,35 @@ describe('possible match view maps', () => {
                 expect(row.key, row.id).to.be.a('string');
                 expect(row.key, row.id).to.match(/^\d+$/);
             }
+        });
+
+        it('folds one leading 1 from an 11-digit phone and leaves other lengths unchanged', () => {
+            const rows = emitRows(readMap(REVIEW_PHONE), [
+                reviewDoc('fold-primary', { 'Primary-Phone': '1-414-555-1234', 'Mobile-Phone': '' }),
+                reviewDoc('fold-mobile', {
+                    app_status: 'Hold',
+                    type: 'GuardianApp',
+                    'Primary-Phone': '',
+                    'Mobile-Phone': '+1 (414) 555-9999'
+                }),
+                reviewDoc('fold-both', {
+                    'Primary-Phone': '1-414-555-1234',
+                    'Mobile-Phone': '414-555-1234'
+                }),
+                reviewDoc('ten-leading-1', { 'Primary-Phone': '155-555-0100', 'Mobile-Phone': '' }),
+                reviewDoc('eleven-other', { 'Primary-Phone': '2-414-555-1234', 'Mobile-Phone': '' }),
+                reviewDoc('twelve-leading-1', { 'Primary-Phone': '114145551234', 'Mobile-Phone': '' }),
+                reviewDoc('seven', { 'Primary-Phone': '555-1234', 'Mobile-Phone': '' })
+            ]);
+            const byId = keysById(rows);
+
+            expect(byId.get('fold-primary')).to.deep.equal(['4145551234']);
+            expect(byId.get('fold-mobile')).to.deep.equal(['4145559999']);
+            expect(byId.get('fold-both')).to.deep.equal(['4145551234', '4145551234']);
+            expect(byId.get('ten-leading-1')).to.deep.equal(['1555550100']);
+            expect(byId.get('eleven-other')).to.deep.equal(['24145551234']);
+            expect(byId.get('twelve-leading-1')).to.deep.equal(['114145551234']);
+            expect(byId.get('seven')).to.deep.equal(['5551234']);
         });
     });
 });

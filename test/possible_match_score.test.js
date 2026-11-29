@@ -10,7 +10,11 @@
  *   }
  *   NICKNAME_GROUPS: array of lowercase name groups. Must include
  *     [robert, bob, rob] and [william, bill, will]. Comparison is
- *     bidirectional. The stored Nickname field is not an alias.
+ *     bidirectional. A stored nickname (review Nickname, or
+ *     name.nickname on a Veteran/Guardian) is an extra first name.
+ *     Matching it to the other side's first name or stored nickname,
+ *     exactly or through NICKNAME_GROUPS, scores 12 and does not stack
+ *     with an exact first name.
  *   matchPromptThreshold(env = process.env) -> number
  *   scorePossibleMatch(application, candidate) ->
  *     { score, reasons, crossType }
@@ -34,6 +38,10 @@
  * a day/month swap do not both apply. crossType is true when the veteran
  * vs guardian family differs (VeteranApp/Veteran vs GuardianApp/Guardian)
  * and adds no points.
+ *
+ * Phone digits drop one leading 1 only when that leaves 10 digits.
+ * 1-414-555-1234 matches 414-555-1234. A 10-digit number is unchanged,
+ * including one that already starts with 1. Any other length is unchanged.
  */
 import { expect } from 'chai';
 
@@ -256,11 +264,135 @@ describe('possible match score', () => {
                 crossType: false
             },
             {
-                title: 'does not use the stored Nickname field as an alias',
+                title: 'scores stored nicknames as aliases of first names in both directions',
                 application: reviewApp({ 'First-Name': 'Xavier', Nickname: 'Bob' }),
                 candidate: person({ first: 'Bob', nickname: 'Xavier' }),
+                score: WEIGHTS.nickname,
+                reasons: ['nickname match'],
+                crossType: false
+            },
+            {
+                title: 'scores an application stored nickname against the candidate first name',
+                application: reviewApp({ 'First-Name': 'Xavier', Nickname: 'Bob' }),
+                candidate: person({ first: 'Bob' }),
+                score: WEIGHTS.nickname,
+                reasons: ['nickname match'],
+                crossType: false
+            },
+            {
+                title: 'scores a candidate stored nickname against the application first name',
+                application: reviewApp({ 'First-Name': 'Bob' }),
+                candidate: person({ first: 'Xavier', nickname: 'Bob' }),
+                score: WEIGHTS.nickname,
+                reasons: ['nickname match'],
+                crossType: false
+            },
+            {
+                title: 'scores equal stored nicknames when the first names differ',
+                application: reviewApp({ 'First-Name': 'Xavier', Nickname: 'Skip' }),
+                candidate: person({ first: 'William', nickname: 'Skip' }),
+                score: WEIGHTS.nickname,
+                reasons: ['nickname match'],
+                crossType: false
+            },
+            {
+                title: 'scores a stored nickname through the nickname table against a first name',
+                application: reviewApp({ 'First-Name': 'Xavier', Nickname: 'Bob' }),
+                candidate: person({ first: 'Robert' }),
+                score: WEIGHTS.nickname,
+                reasons: ['nickname match'],
+                crossType: false
+            },
+            {
+                title: 'scores a first name through the nickname table against a stored nickname',
+                application: reviewApp({ 'First-Name': 'Robert' }),
+                candidate: person({ first: 'Xavier', nickname: 'Bob' }),
+                score: WEIGHTS.nickname,
+                reasons: ['nickname match'],
+                crossType: false
+            },
+            {
+                title: 'scores stored nicknames through the nickname table',
+                application: reviewApp({ 'First-Name': 'Xavier', Nickname: 'Bill' }),
+                candidate: person({ first: 'Ann', nickname: 'William' }),
+                score: WEIGHTS.nickname,
+                reasons: ['nickname match'],
+                crossType: false
+            },
+            {
+                title: 'scores stored nicknames through the nickname table in the other direction',
+                application: reviewApp({ 'First-Name': 'Xavier', Nickname: 'William' }),
+                candidate: person({ first: 'Ann', nickname: 'Will' }),
+                score: WEIGHTS.nickname,
+                reasons: ['nickname match'],
+                crossType: false
+            },
+            {
+                title: 'does not stack a stored nickname with an exact first name',
+                application: reviewApp({ 'First-Name': 'Robert', Nickname: 'Bob' }),
+                candidate: person({ first: 'Robert', nickname: 'William' }),
+                score: WEIGHTS.firstName,
+                reasons: ['same first name'],
+                crossType: false
+            },
+            {
+                title: 'does not add a second nickname score when the table and a stored nickname both match',
+                application: reviewApp({ 'First-Name': 'Robert', Nickname: 'Bill' }),
+                candidate: person({ first: 'Bob', nickname: 'William' }),
+                score: WEIGHTS.nickname,
+                reasons: ['nickname match'],
+                crossType: false
+            },
+            {
+                title: 'ignores a missing application nickname',
+                application: reviewApp({ 'First-Name': 'Xavier' }),
+                candidate: person({ first: 'William', nickname: 'Bob' }),
                 score: 0,
                 reasons: [],
+                crossType: false
+            },
+            {
+                title: 'ignores a missing candidate nickname',
+                application: reviewApp({ 'First-Name': 'Xavier', Nickname: 'Bob' }),
+                candidate: person({ first: 'William' }),
+                score: 0,
+                reasons: [],
+                crossType: false
+            },
+            {
+                title: 'ignores an empty or blank stored nickname',
+                application: reviewApp({ 'First-Name': 'Xavier', Nickname: '' }),
+                candidate: person({ first: 'William', nickname: '   ' }),
+                score: 0,
+                reasons: [],
+                crossType: false
+            },
+            {
+                title: 'trims a stored nickname before matching it to a first name',
+                application: reviewApp({ 'First-Name': 'Xavier', Nickname: ' Bob ' }),
+                candidate: person({ first: 'bob' }),
+                score: WEIGHTS.nickname,
+                reasons: ['nickname match'],
+                crossType: false
+            },
+            {
+                title: 'scores a review candidate Nickname through fromCouchDoc',
+                application: reviewApp({ 'First-Name': 'Xavier', Nickname: 'Bob' }),
+                candidate: reviewApp({
+                    _id: 'app-9',
+                    'First-Name': 'William',
+                    Nickname: 'Bob'
+                }),
+                score: WEIGHTS.nickname,
+                reasons: ['nickname match'],
+                crossType: false
+            },
+            {
+                title: 'scores a logistics application nickname against a review first name',
+                application: person({ _id: 'app-1', type: 'Veteran', first: 'Xavier', nickname: 'Bob' }),
+                candidate: reviewApp({ _id: 'app-9', 'First-Name': 'Bob' }),
+                score: WEIGHTS.nickname,
+                reasons: ['nickname match'],
                 crossType: false
             },
             {
@@ -383,9 +515,89 @@ describe('possible match score', () => {
                 crossType: false
             },
             {
-                title: 'does not treat a leading country digit as the same phone',
-                application: reviewApp({ 'Primary-Phone': '1-608-555-1234' }),
-                candidate: person({ phone_day: '608-555-1234' }),
+                title: 'folds one leading 1 from an 11-digit phone',
+                application: reviewApp({ 'Primary-Phone': '1-414-555-1234' }),
+                candidate: person({ phone_day: '414-555-1234' }),
+                score: WEIGHTS.phone,
+                reasons: ['same phone'],
+                crossType: false
+            },
+            {
+                title: 'folds an 11-digit leading 1 on the candidate phone',
+                application: reviewApp({ 'Mobile-Phone': '4145551234' }),
+                candidate: person({ phone_mbl: '1-414-555-1234' }),
+                score: WEIGHTS.phone,
+                reasons: ['same phone'],
+                crossType: false
+            },
+            {
+                title: 'matches two 11-digit phones that both fold to the same 10 digits',
+                application: reviewApp({ 'Primary-Phone': '1-414-555-1234' }),
+                candidate: person({ phone_eve: '14145551234' }),
+                score: WEIGHTS.phone,
+                reasons: ['same phone'],
+                crossType: false
+            },
+            {
+                title: 'leaves a 10-digit phone unchanged, including one that starts with 1',
+                application: reviewApp({ 'Primary-Phone': '1555550100' }),
+                candidate: person({ phone_day: '155-555-0100' }),
+                score: WEIGHTS.phone,
+                reasons: ['same phone'],
+                crossType: false
+            },
+            {
+                title: 'does not strip a leading 1 from a 10-digit phone',
+                application: reviewApp({ 'Primary-Phone': '1555550100' }),
+                candidate: person({ phone_day: '555550100' }),
+                score: 0,
+                reasons: [],
+                crossType: false
+            },
+            {
+                title: 'leaves an 11-digit phone that does not start with 1 unchanged',
+                application: reviewApp({ 'Primary-Phone': '2-414-555-1234' }),
+                candidate: person({ phone_day: '24145551234' }),
+                score: WEIGHTS.phone,
+                reasons: ['same phone'],
+                crossType: false
+            },
+            {
+                title: 'does not fold an 11-digit phone that does not start with 1',
+                application: reviewApp({ 'Primary-Phone': '2-414-555-1234' }),
+                candidate: person({ phone_day: '414-555-1234' }),
+                score: 0,
+                reasons: [],
+                crossType: false
+            },
+            {
+                title: 'leaves a 12-digit phone unchanged even when it starts with 1',
+                application: reviewApp({ 'Primary-Phone': '114145551234' }),
+                candidate: person({ phone_day: '14145551234' }),
+                score: 0,
+                reasons: [],
+                crossType: false
+            },
+            {
+                title: 'matches a 12-digit phone only to the same digits',
+                application: reviewApp({ 'Primary-Phone': '1-141-455-51234' }),
+                candidate: person({ phone_day: '114145551234' }),
+                score: WEIGHTS.phone,
+                reasons: ['same phone'],
+                crossType: false
+            },
+            {
+                title: 'leaves a phone shorter than 11 digits unchanged',
+                application: reviewApp({ 'Primary-Phone': '555-1234' }),
+                candidate: person({ phone_day: '5551234' }),
+                score: WEIGHTS.phone,
+                reasons: ['same phone'],
+                crossType: false
+            },
+            {
+                title: 'does not fold a phone shorter than 11 digits that starts with 1',
+                application: reviewApp({ 'Primary-Phone': '15551234' }),
+                candidate: person({ phone_day: '5551234' }),
                 score: 0,
                 reasons: [],
                 crossType: false

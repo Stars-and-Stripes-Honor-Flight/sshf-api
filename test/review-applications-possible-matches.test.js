@@ -11,7 +11,8 @@
  * and _design/hf-app-review. Each key is a GET with include_docs=true and
  * limit=100. Last-name key: lowercased, apostrophes/periods/spaces removed.
  * Phone key: digits, raw value longer than 4 characters and at least one
- * digit. Identical phone keys are queried once. An application with no
+ * digit. An 11-digit key that starts with 1 drops that leading 1.
+ * Identical phone keys are queried once. An application with no
  * last-name key and no usable phone does not query the views.
  *
  * Rows are deduped by source + id. The current application id is removed
@@ -509,6 +510,24 @@ describe('GET /review/applications/:id/possible-matches', () => {
                 { source: 'main', view: 'match_by_phone', key: '6085550199' },
                 { source: 'review', view: 'match_by_phone', key: '6085550100' },
                 { source: 'review', view: 'match_by_phone', key: '6085550199' }
+            ]);
+        });
+
+        it('queries the folded 10-digit key for an 11-digit phone that starts with 1', async () => {
+            const doc = applicationDoc({
+                'Last-Name': '',
+                'Primary-Phone': '1-414-555-1234',
+                'Mobile-Phone': '155-555-0100'
+            });
+            installFetch(doc);
+
+            await callHandler(req, res);
+
+            expectViewQueries([
+                { source: 'main', view: 'match_by_phone', key: '4145551234' },
+                { source: 'main', view: 'match_by_phone', key: '1555550100' },
+                { source: 'review', view: 'match_by_phone', key: '4145551234' },
+                { source: 'review', view: 'match_by_phone', key: '1555550100' }
             ]);
         });
 
