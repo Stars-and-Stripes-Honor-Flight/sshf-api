@@ -138,6 +138,8 @@ const definition = {
       'ReviewApplicationList',
       'ReviewApplicationStatusUpdate',
       'ReviewApplicationAcceptResult',
+      'PossibleMatch',
+      'PossibleMatches',
       'DocRevision',
       'DocRevisionList',
       'DocDiffChange',

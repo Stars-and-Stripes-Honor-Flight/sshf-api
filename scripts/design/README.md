@@ -2,6 +2,8 @@
 
 Design document sources live under `couchdb/design/basic/` (`_design/basic`) and `couchdb/design/hf-app-review/` (`_design/hf-app-review`, `new_apps` view). Each view is `views/<name>/map.js` with an optional `reduce.js`. `_design/basic` has no list functions; CSV exports are built in the API (`models/export_csv.js`). For both designs, a missing `lists/` folder is fine; an empty `lists/` folder is not.
 
+The `match_by_last_name` and `match_by_phone` views (on both `basic` and `hf-app-review`) support duplicate detection for applications under review. **Apply the design documents first**, allow time for the CouchDB **indexes build** to finish, **then deploy the API** that queries those views.
+
 When removing lists from a live `_design/basic`, deploy the API that formats CSVs in Node first, then run `npm run deploy-design -- --apply`. Dropping list keys from the design doc does not rebuild view indexes.
 
 Deploy with:

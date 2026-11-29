@@ -4,6 +4,11 @@ import { REVIEW_APPLICATION_STATUSES } from '../models/review_application.js';
 import { VeteranApplication } from '../models/veteran_application.js';
 import { GuardianApplication } from '../models/guardian_application.js';
 import { ReviewApplicationSummary } from '../models/review_application_summary.js';
+import {
+    lastNameMatchKeyFromReviewDoc,
+    phoneMatchKeysFromReviewDoc,
+    rankPossibleMatches
+} from '../models/possible_match_score.js';
 
 const DEFAULT_LIST_LIMIT = 25;
 const MAX_LIST_LIMIT = 500;
@@ -644,5 +649,145 @@ export async function acceptReviewApplication(req, res) {
         });
     } catch (error) {
         handleError(res, error, 'accepting review application');
+    }
+}
+
+const BASIC_MATCH_BY_LAST_NAME = '_design/basic/_view/match_by_last_name';
+const BASIC_MATCH_BY_PHONE = '_design/basic/_view/match_by_phone';
+const REVIEW_MATCH_BY_LAST_NAME = '_design/hf-app-review/_view/match_by_last_name';
+const REVIEW_MATCH_BY_PHONE = '_design/hf-app-review/_view/match_by_phone';
+
+async function fetchMatchViewRows(req, fetchFn, databaseBase, viewPath, key) {
+    const params = new URLSearchParams({
+        include_docs: 'true',
+        limit: '100',
+        key: JSON.stringify(key)
+    });
+    const url = `${databaseBase}/${viewPath}?${params.toString()}`;
+    const response = await fetchFn(req, url);
+    if (!response.ok) {
+        throw new Error(`Failed to query ${viewPath}`);
+    }
+    const data = await response.json();
+    return Array.isArray(data.rows) ? data.rows : [];
+}
+
+/**
+ * @swagger
+ * /review/applications/{id}/possible-matches:
+ *   get:
+ *     summary: List probable duplicate matches for an application under review
+ *     description: >
+ *       Loads the review application and searches the logistics and review
+ *       databases by last name and phone using the match_by_last_name and
+ *       match_by_phone views. Returns scored matches at or above
+ *       MATCH_PROMPT_THRESHOLD (default 50). Query parameters are ignored.
+ *     tags: [Review Applications]
+ *     security:
+ *       - GoogleAuth: []
+ *     x-required-permission: applications:review
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Review application document ID
+ *     responses:
+ *       200:
+ *         description: Ranked possible matches
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/PossibleMatches'
+ *       400:
+ *         description: Invalid document id or document is not a review application
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 error:
+ *                   type: string
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ *       404:
+ *         description: Application not found
+ *       500:
+ *         description: Server error
+ *       503:
+ *         description: Database session unavailable
+ */
+export async function listPossibleMatches(req, res) {
+    try {
+        const docId = req.params.id;
+        const loaded = await loadReviewDocument(req, res, docId);
+        if (!loaded) {
+            return;
+        }
+        const { doc } = loaded;
+
+        const lastNameKey = lastNameMatchKeyFromReviewDoc(doc);
+        const phoneKeys = phoneMatchKeysFromReviewDoc(doc);
+
+        if (!lastNameKey && phoneKeys.length === 0) {
+            const empty = rankPossibleMatches(doc, [], { env: process.env });
+            return res.status(200).json(empty);
+        }
+
+        const queryPlans = [];
+        if (lastNameKey) {
+            queryPlans.push(
+                { source: 'main', fetch: dbFetch, base: mainDbBase(), viewPath: BASIC_MATCH_BY_LAST_NAME, key: lastNameKey },
+                { source: 'review', fetch: reviewDbFetch, base: reviewDbBase(), viewPath: REVIEW_MATCH_BY_LAST_NAME, key: lastNameKey }
+            );
+        }
+        for (const phoneKey of phoneKeys) {
+            queryPlans.push(
+                { source: 'main', fetch: dbFetch, base: mainDbBase(), viewPath: BASIC_MATCH_BY_PHONE, key: phoneKey },
+                { source: 'review', fetch: reviewDbFetch, base: reviewDbBase(), viewPath: REVIEW_MATCH_BY_PHONE, key: phoneKey }
+            );
+        }
+
+        const rowGroups = await Promise.all(
+            queryPlans.map((plan) => fetchMatchViewRows(
+                req,
+                plan.fetch,
+                plan.base,
+                plan.viewPath,
+                plan.key
+            ))
+        );
+
+        const seen = new Set();
+        const candidates = [];
+        for (let index = 0; index < queryPlans.length; index += 1) {
+            const plan = queryPlans[index];
+            for (const row of rowGroups[index]) {
+                if (!row.doc || !row.id) {
+                    continue;
+                }
+                if (plan.source === 'review' && row.id === docId) {
+                    continue;
+                }
+                const dedupeKey = `${plan.source}:${row.id}`;
+                if (seen.has(dedupeKey)) {
+                    continue;
+                }
+                seen.add(dedupeKey);
+                candidates.push({
+                    source: plan.source,
+                    id: row.id,
+                    doc: row.doc
+                });
+            }
+        }
+
+        const body = rankPossibleMatches(doc, candidates, { env: process.env, limit: 10 });
+        res.status(200).json(body);
+    } catch (error) {
+        handleError(res, error, 'listing possible matches');
     }
 }
