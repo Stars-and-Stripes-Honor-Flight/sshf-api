@@ -75,11 +75,11 @@ function isExcluded(doc) {
     return status === 'Removed' || status === 'Deceased';
 }
 
-function veteranDisplayFirst(doc) {
-    const first = doc?.name?.first || '';
-    const nickname = doc?.name?.nickname || '';
-    if (typeof nickname === 'string' && nickname.trim() !== '') {
-        return `${first} (${nickname.trim()})`;
+function displayFirst(doc) {
+    const first = typeof doc?.name?.first === 'string' ? doc.name.first.trim() : '';
+    const nickname = typeof doc?.name?.nickname === 'string' ? doc.name.nickname.trim() : '';
+    if (nickname && nickname.toLowerCase() !== first.toLowerCase()) {
+        return `${first} (${nickname})`;
     }
     return first;
 }
@@ -94,7 +94,14 @@ function seatValue(doc) {
 
 function guardianNotes(doc) {
     const experience = doc?.medical?.experience;
-    return typeof experience === 'string' ? experience : '';
+    if (typeof experience !== 'string') {
+        return '';
+    }
+    const trimmed = experience.trim();
+    if (trimmed === '' || trimmed.toLowerCase() === 'false') {
+        return '';
+    }
+    return trimmed;
 }
 
 function guardianPhone(doc) {
@@ -218,7 +225,7 @@ function busCaptainNames(guardiansOnBus) {
             right.doc?.name?.first
         ));
     return captains
-        .map((item) => `${item.doc?.name?.first || ''} ${item.doc?.name?.last || ''}`.trim())
+        .map((item) => `${displayFirst(item.doc)} ${item.doc?.name?.last || ''}`.trim())
         .join(', ');
 }
 
@@ -248,7 +255,7 @@ function buildCrewRows(guardiansOnBus) {
     return crew.map((doc) => ({
         position: doc.crew?.crew_position || '',
         last: doc.name?.last || '',
-        first: doc.name?.first || ''
+        first: displayFirst(doc)
     }));
 }
 
@@ -305,7 +312,7 @@ export function buildFlightPacket(flight, rows) {
             row.seat = seatValue(veteran);
             row.medLevel = medLevelLabel(veteran.medical?.level);
             row.veteranLast = veteran.name?.last || '';
-            row.veteranFirst = veteranDisplayFirst(veteran);
+            row.veteranFirst = displayFirst(veteran);
 
             const guardianId = veteran.guardian?.id || '';
             const guardian = guardianId ? pairUsesGuardian(guardianId, guardians) : null;
@@ -325,7 +332,7 @@ export function buildFlightPacket(flight, rows) {
                     }
                 } else if (personBus(guardian) === bus) {
                     row.guardianLast = guardian.name?.last || '';
-                    row.guardianFirst = guardian.name?.first || '';
+                    row.guardianFirst = displayFirst(guardian);
                     pairedGuardianIds.add(guardian._id);
                 }
             }
@@ -347,7 +354,7 @@ export function buildFlightPacket(flight, rows) {
             row.kind = 'unpaired';
             row.seat = seatValue(guardian);
             row.guardianLast = guardian.name?.last || '';
-            row.guardianFirst = guardian.name?.first || '';
+            row.guardianFirst = displayFirst(guardian);
 
             for (const item of veterans.values()) {
                 const veteran = item.doc;
@@ -390,7 +397,7 @@ export function buildFlightPacket(flight, rows) {
             .map(({ doc }) => ({
                 seat: seatValue(doc),
                 last: doc.name?.last || '',
-                first: doc.name?.first || '',
+                first: displayFirst(doc),
                 cellPhone: guardianPhone(doc),
                 notes: guardianNotes(doc)
             }));

@@ -723,4 +723,98 @@ describe('flight packet builder', () => {
         expect(result.sections).to.deep.equal([]);
         expect(result.warnings).to.deep.equal([]);
     });
+
+    it('prints blank notes for false-like medical.experience and trims real text', () => {
+        const flight = flightDoc();
+        const labeled = [
+            { id: 'g-false-bool', first: 'Ann', last: 'Bool', experience: false },
+            { id: 'g-false-str', first: 'Bea', last: 'Str', experience: 'false' },
+            { id: 'g-false-case', first: 'Cam', last: 'Case', experience: ' FALSE ' },
+            { id: 'g-blank', first: 'Dee', last: 'Blank', experience: '   ' },
+            { id: 'g-null', first: 'Eli', last: 'Nullish', experience: null },
+            { id: 'g-text', first: 'Fay', last: 'Text', experience: '  CPR trained  ' }
+        ];
+        const result = build(flight, [
+            ...labeled.map((fields) => row(guardian({ ...fields, bus: 'Alpha1', seat: '1' }))),
+            row(guardian({ id: 'g-missing', first: 'Gia', last: 'Missing', bus: 'Alpha1', seat: '1' }))
+        ]);
+
+        expect(section(result, 'cell:Alpha1').rows.map((item) => [item.last, item.notes])).to.deep.equal([
+            ['Blank', ''],
+            ['Bool', ''],
+            ['Case', ''],
+            ['Missing', ''],
+            ['Nullish', ''],
+            ['Str', ''],
+            ['Text', 'CPR trained']
+        ]);
+    });
+
+    it('omits a nickname that matches the first name on roster, cell list, crew, and bus captain', () => {
+        const flight = flightDoc();
+        const vetSame = veteran({
+            id: 'vet-lee',
+            first: 'Lee',
+            last: 'Same',
+            nickname: ' lee ',
+            bus: 'Alpha1',
+            seat: '1',
+            guardianId: 'g-diff'
+        });
+        const guardDiff = guardian({
+            id: 'g-diff',
+            first: 'Paul',
+            last: 'Different',
+            bus: 'Alpha1',
+            seat: '2'
+        });
+        guardDiff.name.nickname = 'Skip';
+        const captain = guardian({
+            id: 'g-cap',
+            first: 'Lee',
+            last: 'Captain',
+            bus: 'Alpha1',
+            position: 'Bus Captain',
+            seat: '3'
+        });
+        captain.name.nickname = 'Lee';
+        const crewSame = guardian({
+            id: 'g-crew',
+            first: 'Paul',
+            last: 'Crew',
+            bus: 'Alpha1',
+            position: 'Tour Lead',
+            seat: '4'
+        });
+        crewSame.name.nickname = 'PAUL';
+        const crewNick = guardian({
+            id: 'g-nick',
+            first: 'Quinn',
+            last: 'Medic',
+            bus: 'Alpha1',
+            position: 'Medical Team',
+            seat: '5'
+        });
+        crewNick.name.nickname = 'Doc';
+
+        const result = build(flight, [vetSame, guardDiff, captain, crewSame, crewNick].map((doc) => row(doc)));
+        const roster = section(result, 'roster:Alpha1');
+        const pair = roster.rows.find((item) => item.veteranLast === 'Same');
+        expect(pair.veteranFirst).to.equal('Lee');
+        expect(pair.guardianFirst).to.equal('Paul (Skip)');
+        expect(roster.rows.find((item) => item.guardianLast === 'Captain').guardianFirst).to.equal('Lee');
+        expect(roster.rows.find((item) => item.guardianLast === 'Medic').guardianFirst).to.equal('Quinn (Doc)');
+        expect(roster.meta.busCaptain).to.equal('Lee Captain');
+
+        const cell = section(result, 'cell:Alpha1').rows;
+        expect(cell.find((item) => item.last === 'Different').first).to.equal('Paul (Skip)');
+        expect(cell.find((item) => item.last === 'Captain').first).to.equal('Lee');
+        expect(cell.find((item) => item.last === 'Crew').first).to.equal('Paul');
+        expect(cell.find((item) => item.last === 'Medic').first).to.equal('Quinn (Doc)');
+
+        const footer = section(result, 'crew:Alpha1').rows;
+        expect(footer.find((item) => item.last === 'Crew').first).to.equal('Paul');
+        expect(footer.find((item) => item.last === 'Medic').first).to.equal('Quinn (Doc)');
+        expect(footer.map((item) => item.last)).to.not.include('Captain');
+    });
 });
