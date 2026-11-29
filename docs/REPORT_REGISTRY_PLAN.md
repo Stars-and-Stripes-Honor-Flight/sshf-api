@@ -4,11 +4,10 @@ Covers [#170 Report registry and flight packet report](https://github.com/Stars-
 The UI that renders PDF and CSV from this payload is
 [sshf-ui #306](https://github.com/Stars-and-Stripes-Honor-Flight/sshf-ui/issues/306).
 
-**Status:** decisions 1–10 are recorded in [Section 10](#10-decisions). One
-question is still open ([Section 12](#12-open-question)). This document is
-the plan. Endpoints, routes, models, tests, and the OpenAPI spec are not
-changed in this PR. The JSON below is the contract the implementation PR
-builds.
+**Status:** decisions 1–11 are recorded in [Section 10](#10-decisions).
+Nothing is left open. This document is the plan. Endpoints, routes,
+models, tests, and the OpenAPI spec are not changed in this PR. The JSON
+below is the contract the implementation PR builds.
 
 ## Summary
 
@@ -342,7 +341,7 @@ string.
 | Nickname | `name.nickname` | `veteranFirst` is `First (Nickname)` when nickname is non-empty, otherwise `First`. The issue states this |
 | Guardian last / first | The paired guardian's `name.last` / `name.first` | Pairing key is the veteran's `guardian.id`. The view's `pairing` is that same id |
 | Cell phone | Guardian `address.phone_mbl` | Decided. `phone_day` and `phone_eve` are not this column. Empty is `""` |
-| Notes | none yet | The cell-list Notes column is blank for handwriting until [Section 12](#12-open-question) is settled. No new stored field |
+| Notes | Guardian `medical.experience` | Printed as stored (decision 11). Missing or non-string is `""`. The Nov 7 cell tabs were hand-edited after export, so a sheet note that does not match this field is expected |
 | Crew position | Guardian `crew.crew_position` | Printed as stored (decision 5). Known values are in [models/guardian.js](../models/guardian.js) `VALID_CREW_POSITIONS`: `""`, Bus Captain, Tour Lead, Medical Team, PR, Fly Ahead, Photographer. A legacy string outside that list is printed as stored |
 | Flight date | Flight `flight_date` | `YYYY-MM-DD`. The UI formats it for the page header |
 | Stops | Flight `stops.alpha` or `stops.bravo` | The list for that bus's company. Staff enter it from the Tour Lead's plan |
@@ -489,7 +488,7 @@ Cell section `cell:<bus>` columns: `seat` (Seat), `last` (Guardian Last),
 row per guardian on the bus, including paired guardians, crew, and
 unpaired guardians. Seat is that guardian's own `flight.seat`. Sort is
 last name, then first name. `cellPhone` is `address.phone_mbl`. `notes`
-is `""` until Section 12 is settled.
+is `medical.experience` as stored, or `""` when that property is missing.
 
 Crew section `crew:<bus>` columns: `position`, `last`, `first`. The UI
 prints this footer on the roster page after the unpaired guardians. It
@@ -610,7 +609,7 @@ loosening an assertion is not.
 - A guardian on a different bus: the builder calls `FlightDetailPair.checkBusMismatch` (a sinon spy asserts the call). The response is still `200`. The veteran row has blank guardian columns and a `warning`. The guardian is `kind: "unpaired"` on their bus with the same `warning`. `warnings` contains that string once. A same-bus pair has `warning: ""` and `warnings: []`.
 - A guardian id that is not on the flight leaves blank guardian columns and adds no warning.
 - Two veterans with one guardian: two roster rows, one cell row.
-- Cell columns are the guardian's own seat, last, first, `phone_mbl`, and `notes: ""`. Crew, paired guardians, and unpaired guardians are included. Sort is last, then first.
+- Cell columns are the guardian's own seat, last, first, `phone_mbl`, and `notes`. `notes` is `medical.experience` when that string is present (`"CPR"` stays `"CPR"`) and `""` when the property is missing, empty, or not a string. Crew, paired guardians, and unpaired guardians are included. Sort is last, then first.
 - Bus Captain is `meta.busCaptain` (`First Last`) and is not a crew row. Other positions use the stored string, in `VALID_CREW_POSITIONS` order, including a legacy `"Medical Lead"` printed unchanged.
 - A Fly Ahead guardian with no veteran on the bus is both an unpaired roster row and a crew row.
 - Every roster has a `tip` column labeled `$` with blank cells, and it is not produced from `stops`. `stops.alpha` becomes `stop_1`… on an Alpha roster only. A Bravo bus uses `stops.bravo`, including a list of 6. Empty stops add no `stop_N` columns.
@@ -694,6 +693,7 @@ Steve decided these. The tests in Section 8 pin them.
 8. **DECIDED. Who is included.** Every Veteran and Guardian on that colored bus, except `Removed` and `Deceased`, including `nofly` and `Flown`. By print time everyone has a bus. `None` or an unrecognized bus is an edge case: no section. An empty result is `200` with `"sections": []` and `"warnings": []`.
 9. **DECIDED. Cross-bus pairing is a validation error, and the report still renders.** Same-bus pairs share a row. A guardian on a different bus is shown on their own bus with blank partner columns. Each affected row has a `warning` string, and the response has one copy of that string in `warnings` for the banner. The comparison is `FlightDetailPair.checkBusMismatch` (Section 5.3). A paired guardian who is not on the flight leaves blank partner columns and adds no warning.
 10. **DECIDED. Omitting `stops` on PUT keeps the stored lists.** Sending `stops` replaces both arrays. `GET /flights` (the list) stays a summary and does not gain `stops`. Tests cover omit and replace (Section 8).
+11. **DECIDED. Cell-list Notes.** `notes` is the guardian's `medical.experience`, printed as stored. A missing, empty, or non-string value is `""`. The Nov 7 cell tabs were hand-edited after export, so examples that do not match this property are expected. No new stored field. Tests cover a present value and a missing value (Section 8).
 
 ---
 
@@ -712,15 +712,9 @@ scope until a later issue names them.
 
 ---
 
-## 12. Open question
+## 12. Sequence
 
-1. **Cell-list Notes.** The Nov 7 cell tabs show free text such as `CPR` and `MEDICAL TEAM - TRAINING`. The guardian document has several free-text fields and none is this column: `medical.experience`, `flight.training_notes`, and `notes.other` ([models/guardian.js](../models/guardian.js)). Those examples do not fall on one field. **Until this is decided, `notes` is `""` on every cell row so the captain can write it in.** No new stored field.
-
----
-
-## 13. Sequence
-
-1. Section 10 is decided. Section 12 can stay blank in the first implementation.
+1. Section 10 is decided. Nothing is left open.
 2. On the implementation PR, write the Section 8 tests first and confirm they fail because the module or the route is absent.
 3. Implement in the order: `busLabel` and `report_labels`, flight `stops` (including preserve-on-omit), the registry and the pure builder, the routes, then permissions, OpenAPI, `.c8rc.json`, README, and the authorization-plan row.
 4. `npm test` and `node --check` on the changed `.js` files. No design-doc deploy.
