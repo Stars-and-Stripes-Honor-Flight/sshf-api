@@ -30,6 +30,17 @@ function mainDbBase() {
     return `${process.env.DB_URL}/${process.env.DB_NAME}`;
 }
 
+function couchUrlForLog(url) {
+    try {
+        const parsed = new URL(url);
+        parsed.password = '';
+        parsed.username = '';
+        return parsed.toString();
+    } catch {
+        return String(url).replace(/\/\/[^@/]+@/, '//');
+    }
+}
+
 function applicationClassFor(type) {
     if (type === 'VeteranApp') {
         return VeteranApplication;
@@ -657,7 +668,7 @@ const BASIC_MATCH_BY_PHONE = '_design/basic/_view/match_by_phone';
 const REVIEW_MATCH_BY_LAST_NAME = '_design/hf-app-review/_view/match_by_last_name';
 const REVIEW_MATCH_BY_PHONE = '_design/hf-app-review/_view/match_by_phone';
 
-async function fetchMatchViewRows(req, fetchFn, databaseBase, viewPath, key) {
+async function fetchMatchViewRows(req, fetchFn, databaseBase, dbName, viewPath, key) {
     const params = new URLSearchParams({
         include_docs: 'true',
         limit: '100',
@@ -667,7 +678,13 @@ async function fetchMatchViewRows(req, fetchFn, databaseBase, viewPath, key) {
     const response = await fetchFn(req, url);
     if (!response.ok) {
         const status = response.status;
-        const baseFallback = `Failed to query ${viewPath} (${status})`;
+        const viewTarget = `${dbName}/${viewPath}`;
+        const baseFallback = `Failed to query ${viewTarget} (${status})`;
+        console.error('CouchDB match view query failed', {
+            url: couchUrlForLog(url),
+            status,
+            view: viewTarget
+        });
         try {
             const body = await response.json();
             let enriched = baseFallback;
@@ -756,17 +773,19 @@ export async function listPossibleMatches(req, res) {
             return res.status(200).json(empty);
         }
 
+        const reviewDbName = getReviewDbConfig().name;
+        const mainDbName = process.env.DB_NAME;
         const queryPlans = [];
         if (lastNameKey) {
             queryPlans.push(
-                { source: 'main', fetch: dbFetch, base: mainDbBase(), viewPath: BASIC_MATCH_BY_LAST_NAME, key: lastNameKey },
-                { source: 'review', fetch: reviewDbFetch, base: reviewDbBase(), viewPath: REVIEW_MATCH_BY_LAST_NAME, key: lastNameKey }
+                { source: 'main', fetch: dbFetch, base: mainDbBase(), dbName: mainDbName, viewPath: BASIC_MATCH_BY_LAST_NAME, key: lastNameKey },
+                { source: 'review', fetch: reviewDbFetch, base: reviewDbBase(), dbName: reviewDbName, viewPath: REVIEW_MATCH_BY_LAST_NAME, key: lastNameKey }
             );
         }
         for (const phoneKey of phoneKeys) {
             queryPlans.push(
-                { source: 'main', fetch: dbFetch, base: mainDbBase(), viewPath: BASIC_MATCH_BY_PHONE, key: phoneKey },
-                { source: 'review', fetch: reviewDbFetch, base: reviewDbBase(), viewPath: REVIEW_MATCH_BY_PHONE, key: phoneKey }
+                { source: 'main', fetch: dbFetch, base: mainDbBase(), dbName: mainDbName, viewPath: BASIC_MATCH_BY_PHONE, key: phoneKey },
+                { source: 'review', fetch: reviewDbFetch, base: reviewDbBase(), dbName: reviewDbName, viewPath: REVIEW_MATCH_BY_PHONE, key: phoneKey }
             );
         }
 
@@ -775,6 +794,7 @@ export async function listPossibleMatches(req, res) {
                 req,
                 plan.fetch,
                 plan.base,
+                plan.dbName,
                 plan.viewPath,
                 plan.key
             ))

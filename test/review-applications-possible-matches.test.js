@@ -357,9 +357,35 @@ describe('GET /review/applications/:id/possible-matches', () => {
 
             expect(res.status.calledWith(500)).to.be.true;
             const message = res.json.firstCall.args[0].error;
-            expect(message).to.include('_design/basic/_view/match_by_last_name');
+            expect(message).to.include('hf/_design/basic/_view/match_by_last_name');
             expect(message).to.include('404');
             expect(message).to.include('missing_named_view');
+        });
+
+        it('does not include the CouchDB host or full request URL in the client error payload', async () => {
+            const doc = applicationDoc({ 'Last-Name': 'Smith' });
+            global.fetch = sinon.stub().callsFake(async (url) => {
+                const parsed = new URL(String(url));
+                if (!parsed.pathname.includes('/_view/')) {
+                    const expectedPath = `/hf_apps/${encodeURIComponent(doc._id)}`;
+                    if (parsed.pathname === expectedPath) {
+                        return { ok: true, status: 200, json: async () => doc };
+                    }
+                    return { ok: false, status: 404, json: async () => ({ error: 'not_found' }) };
+                }
+                return {
+                    ok: false,
+                    status: 404,
+                    json: async () => ({ error: 'not_found', reason: 'missing_named_view' })
+                };
+            });
+
+            await callHandler(req, res);
+
+            const message = res.json.firstCall.args[0].error;
+            expect(message).to.not.include('http://');
+            expect(message).to.not.include('http://main:5984');
+            expect(message).to.not.include('/hf/_design/basic/_view/match_by_last_name?');
         });
 
         it('returns ranked matches and skips the current review id', async () => {
