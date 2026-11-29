@@ -1,11 +1,13 @@
 function(doc) {
   if ((doc.type == "VeteranApp") || (doc.type == "GuardianApp")) {
-    var appStatus = doc.app_status || "New";
-    if ((appStatus == "New") || (appStatus == "Hold")) {
-      if (doc["Last-Name"]) {
-        var key = doc["Last-Name"].replace(/['\. ]/g, '').toLowerCase();
-        if (key) {
-          emit(key, null);
+    if ((doc.disposition === undefined) || (doc.disposition == "Edited")) {
+      var appStatus = doc.app_status || "New";
+      if ((appStatus == "New") || (appStatus == "Hold")) {
+        if (typeof doc["Last-Name"] === "string") {
+          var key = doc["Last-Name"].trim().replace(/['\. ]/g, '').toLowerCase();
+          if (key) {
+            emit(key, null);
+          }
         }
       }
     }

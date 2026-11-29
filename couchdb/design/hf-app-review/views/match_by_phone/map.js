@@ -1,20 +1,26 @@
 function(doc) {
-  if ((doc.type == "VeteranApp") || (doc.type == "GuardianApp")) {
-    var appStatus = doc.app_status || "New";
-    if ((appStatus == "New") || (appStatus == "Hold")) {
-      function emitPhone(raw) {
-        if ((raw) && (raw.length > 4)) {
-          var num = String(raw).replace(/[^0-9]/g, '');
-          if (num.length > 0) {
-            if ((num.length == 11) && (num.charAt(0) == '1')) {
-              num = num.substring(1);
-            }
-            emit(num, null);
-          }
+  function emitPhone(raw) {
+    if (raw === null || raw === undefined) {
+      return;
+    }
+    var text = String(raw).trim();
+    if (text.length > 4) {
+      var num = text.replace(/[^0-9]/g, '');
+      if (num.length > 0) {
+        if ((num.length == 11) && (num.charAt(0) == '1')) {
+          num = num.substring(1);
         }
+        emit(num, null);
       }
-      emitPhone(doc["Primary-Phone"]);
-      emitPhone(doc["Mobile-Phone"]);
+    }
+  }
+  if ((doc.type == "VeteranApp") || (doc.type == "GuardianApp")) {
+    if ((doc.disposition === undefined) || (doc.disposition == "Edited")) {
+      var appStatus = doc.app_status || "New";
+      if ((appStatus == "New") || (appStatus == "Hold")) {
+        emitPhone(doc["Primary-Phone"]);
+        emitPhone(doc["Mobile-Phone"]);
+      }
     }
   }
 }

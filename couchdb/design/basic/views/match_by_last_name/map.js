@@ -1,6 +1,6 @@
 function(doc) {
-  if ((doc.name) && (doc.name.last)) {
-    var key = doc.name.last.replace(/['\. ]/g, '').toLowerCase();
+  if ((doc.type === "Veteran" || doc.type === "Guardian") && doc.name && typeof doc.name.last === "string") {
+    var key = doc.name.last.trim().replace(/['\. ]/g, '').toLowerCase();
     if (key) {
       emit(key, null);
     }

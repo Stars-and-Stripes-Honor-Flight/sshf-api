@@ -35,9 +35,10 @@ function couchUrlForLog(url) {
         const parsed = new URL(url);
         parsed.password = '';
         parsed.username = '';
+        parsed.search = '';
         return parsed.toString();
     } catch {
-        return String(url).replace(/\/\/[^@/]+@/, '//');
+        return String(url).replace(/\/\/[^@/]+@/, '//').replace(/\?.*$/, '');
     }
 }
 
@@ -668,6 +669,36 @@ const BASIC_MATCH_BY_PHONE = '_design/basic/_view/match_by_phone';
 const REVIEW_MATCH_BY_LAST_NAME = '_design/hf-app-review/_view/match_by_last_name';
 const REVIEW_MATCH_BY_PHONE = '_design/hf-app-review/_view/match_by_phone';
 
+async function readViewErrorBody(response) {
+    if (typeof response.text === 'function') {
+        return await response.text();
+    }
+    try {
+        const data = await response.json();
+        return JSON.stringify(data);
+    } catch {
+        return '';
+    }
+}
+
+function enrichViewQueryError(baseFallback, bodyText) {
+    if (!bodyText) {
+        return baseFallback;
+    }
+    try {
+        const body = JSON.parse(bodyText);
+        if (typeof body?.reason === 'string' && body.reason.length > 0) {
+            return `${baseFallback}: ${body.reason}`;
+        }
+        if (typeof body?.error === 'string' && body.error.length > 0) {
+            return `${baseFallback}: ${body.error}`;
+        }
+    } catch {
+        // non-JSON bodies use the status-only message
+    }
+    return baseFallback;
+}
+
 async function fetchMatchViewRows(req, fetchFn, databaseBase, dbName, viewPath, key) {
     const params = new URLSearchParams({
         include_docs: 'true',
@@ -685,24 +716,19 @@ async function fetchMatchViewRows(req, fetchFn, databaseBase, dbName, viewPath, 
             status,
             view: viewTarget
         });
-        try {
-            const body = await response.json();
-            let enriched = baseFallback;
-            if (typeof body?.reason === 'string' && body.reason.length > 0) {
-                enriched = `${baseFallback}: ${body.reason}`;
-            } else if (typeof body?.error === 'string' && body.error.length > 0) {
-                enriched = `${baseFallback}: ${body.error}`;
+        const bodyText = await readViewErrorBody(response);
+        const enriched = enrichViewQueryError(baseFallback, bodyText);
+        const data = bodyText ? (() => {
+            try {
+                return JSON.parse(bodyText);
+            } catch {
+                return undefined;
             }
-            throw new Error(await readErrorReason(
-                { ok: false, status, json: async () => body },
-                enriched
-            ));
-        } catch (error) {
-            if (error instanceof Error && error.message.startsWith('Failed to query')) {
-                throw error;
-            }
-            throw new Error(await readErrorReason(response, baseFallback));
-        }
+        })() : undefined;
+        throw new Error(await readErrorReason(
+            { ok: false, status, json: async () => data ?? {} },
+            enriched
+        ));
     }
     const data = await response.json();
     return Array.isArray(data.rows) ? data.rows : [];
@@ -716,8 +742,9 @@ async function fetchMatchViewRows(req, fetchFn, databaseBase, dbName, viewPath, 
  *     description: >
  *       Loads the review application and searches the logistics and review
  *       databases by last name and phone using the match_by_last_name and
- *       match_by_phone views. Returns scored matches at or above
- *       MATCH_PROMPT_THRESHOLD (default 50). Query parameters are ignored.
+ *       match_by_phone views (up to 100 CouchDB rows per view key; additional
+ *       candidates with the same key are not loaded). Returns scored matches at
+ *       or above MATCH_PROMPT_THRESHOLD (default 50). Query parameters are ignored.
  *     tags: [Review Applications]
  *     security:
  *       - GoogleAuth: []
@@ -806,6 +833,9 @@ export async function listPossibleMatches(req, res) {
             const plan = queryPlans[index];
             for (const row of rowGroups[index]) {
                 if (!row.doc || !row.id) {
+                    continue;
+                }
+                if (row.doc._deleted === true) {
                     continue;
                 }
                 if (plan.source === 'review' && row.id === docId) {

@@ -20,10 +20,6 @@ export const NICKNAME_GROUPS = [
     ['william', 'bill', 'will']
 ];
 
-function pad2(value) {
-    return String(value).padStart(2, '0');
-}
-
 function isValidYmd(year, month, day) {
     const date = new Date(Date.UTC(year, month - 1, day));
     return date.getUTCFullYear() === year
@@ -32,7 +28,7 @@ function isValidYmd(year, month, day) {
 }
 
 function stripLastName(last) {
-    return String(last || '').replace(/['. ]/g, '').toLowerCase();
+    return String(last || '').trim().replace(/['. ]/g, '').toLowerCase();
 }
 
 function normalizeStreet(street) {
@@ -49,12 +45,12 @@ function zip5(zip) {
 }
 
 export function usablePhoneRaw(raw) {
-    const text = String(raw || '');
+    const text = String(raw ?? '').trim();
     return text.length > 4 && /\d/.test(text);
 }
 
 export function foldPhoneDigits(raw) {
-    let digits = String(raw || '').replace(/\D/g, '');
+    let digits = String(raw ?? '').trim().replace(/\D/g, '');
     if (digits.length === 11 && digits.startsWith('1')) {
         digits = digits.slice(1);
     }
@@ -114,17 +110,17 @@ function typeFamily(type) {
     return '';
 }
 
-function firstNameTokens(first, nickname) {
+function firstNameNames(first, nickname) {
+    const primary = String(first || '').trim();
     const names = [];
-    const add = (value) => {
-        const trimmed = String(value || '').trim();
-        if (trimmed) {
-            names.push(trimmed);
-        }
-    };
-    add(first);
-    add(nickname);
-    return names;
+    if (primary) {
+        names.push(primary);
+    }
+    const nick = String(nickname || '').trim();
+    if (nick) {
+        names.push(nick);
+    }
+    return { primary, names };
 }
 
 function participantProfile(doc) {
@@ -135,7 +131,7 @@ function participantProfile(doc) {
             type: doc.type,
             family: typeFamily(doc.type),
             last: app.name.last,
-            firstNames: firstNameTokens(app.name.first, app.name.nickname),
+            ...firstNameNames(app.name.first, app.name.nickname),
             birth: app.birth_date,
             street: app.address.street,
             zip: app.address.zip,
@@ -152,7 +148,7 @@ function participantProfile(doc) {
         type,
         family: typeFamily(type),
         last: name.last || doc.last || '',
-        firstNames: firstNameTokens(name.first || doc.first, name.nickname || doc.nickname),
+        ...firstNameNames(name.first || doc.first, name.nickname || doc.nickname),
         birth: doc.birth_date || '',
         street: address.street || doc.street || '',
         zip: address.zip || doc.zip || '',
@@ -174,50 +170,46 @@ function inSameNicknameGroup(left, right) {
     return NICKNAME_GROUPS.some((group) => group.includes(a) && group.includes(b));
 }
 
-function primaryGroupAsFirstName(leftPrimary, rightPrimary) {
-    const left = leftPrimary.trim().toLowerCase();
-    const right = rightPrimary.trim().toLowerCase();
-    if (!inSameNicknameGroup(leftPrimary, rightPrimary)) {
-        return false;
-    }
-    const shorter = left.length <= right.length ? left : right;
-    const longer = left.length > right.length ? left : right;
-    if (!(shorter.length >= 4 && longer.startsWith(shorter))) {
-        return false;
-    }
-    const leftTrimmed = leftPrimary.trim();
-    return leftTrimmed.length > 0
-        && leftTrimmed === leftTrimmed.toUpperCase()
-        && /[A-Z]/.test(leftTrimmed);
-}
-
-function firstNameMatch(leftNames, rightNames) {
-    const leftPrimary = leftNames[0] || '';
-    const rightPrimary = rightNames[0] || '';
+function firstNameMatch(left, right) {
+    const leftPrimary = left.primary || '';
+    const rightPrimary = right.primary || '';
+    const leftNames = left.names || [];
+    const rightNames = right.names || [];
 
     if (namesEquivalent(leftPrimary, rightPrimary)) {
         return { weight: MATCH_WEIGHTS.firstName, reason: 'same first name' };
     }
-    if (primaryGroupAsFirstName(leftPrimary, rightPrimary)) {
-        return { weight: MATCH_WEIGHTS.firstName, reason: 'same first name' };
-    }
-    if (inSameNicknameGroup(leftPrimary, rightPrimary)) {
+    if (leftPrimary && rightPrimary && inSameNicknameGroup(leftPrimary, rightPrimary)) {
         return { weight: MATCH_WEIGHTS.nickname, reason: 'nickname match' };
     }
 
-    for (const left of leftNames) {
-        for (const right of rightNames) {
-            const leftIsAlias = left !== leftPrimary;
-            const rightIsAlias = right !== rightPrimary;
+    for (const leftName of leftNames) {
+        for (const rightName of rightNames) {
+            const leftIsAlias = leftName !== leftPrimary;
+            const rightIsAlias = rightName !== rightPrimary;
             if (!leftIsAlias && !rightIsAlias) {
                 continue;
             }
-            if (namesEquivalent(left, right) || inSameNicknameGroup(left, right)) {
+            if (namesEquivalent(leftName, rightName) || inSameNicknameGroup(leftName, rightName)) {
                 return { weight: MATCH_WEIGHTS.nickname, reason: 'nickname match' };
             }
         }
     }
     return null;
+}
+
+function swappedYmd(iso) {
+    const parts = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!parts) {
+        return null;
+    }
+    const year = +parts[1];
+    const month = +parts[2];
+    const day = +parts[3];
+    if (!isValidYmd(year, day, month)) {
+        return null;
+    }
+    return `${parts[1]}-${parts[3]}-${parts[2]}`;
 }
 
 function birthDateMatch(leftBirth, rightBirth) {
@@ -229,16 +221,9 @@ function birthDateMatch(leftBirth, rightBirth) {
     if (left === right) {
         return { weight: MATCH_WEIGHTS.birthDate, reason: 'same birth date' };
     }
-    const leftParts = left.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    const rightParts = right.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (!leftParts || !rightParts) {
-        return null;
-    }
-    const swappedLeft = `${leftParts[1]}-${leftParts[3]}-${leftParts[2]}`;
-    const swappedRight = `${rightParts[1]}-${rightParts[3]}-${rightParts[2]}`;
-    const swapped = (swappedLeft === right && isValidYmd(+leftParts[1], +leftParts[3], +leftParts[2]))
-        || (swappedRight === left && isValidYmd(+rightParts[1], +rightParts[3], +rightParts[2]));
-    if (swapped) {
+    const leftSwapped = swappedYmd(left);
+    const rightSwapped = swappedYmd(right);
+    if ((leftSwapped && leftSwapped === right) || (rightSwapped && rightSwapped === left)) {
         return { weight: MATCH_WEIGHTS.birthDateSwapped, reason: 'birth date day and month swapped' };
     }
     return null;
@@ -266,8 +251,20 @@ function phonesMatch(left, right) {
     return false;
 }
 
-export function scorePossibleMatch(application, candidate) {
-    const left = participantProfile(application);
+function compareCodepoints(left, right) {
+    const a = String(left);
+    const b = String(right);
+    if (a < b) {
+        return -1;
+    }
+    if (a > b) {
+        return 1;
+    }
+    return 0;
+}
+
+export function scorePossibleMatch(application, candidate, options = {}) {
+    const left = options.applicationProfile ?? participantProfile(application);
     const right = participantProfile(candidate);
     const reasons = [];
     let score = 0;
@@ -279,7 +276,7 @@ export function scorePossibleMatch(application, candidate) {
         reasons.push('same last name');
     }
 
-    const firstMatch = firstNameMatch(left.firstNames, right.firstNames);
+    const firstMatch = firstNameMatch(left, right);
     if (firstMatch) {
         score += firstMatch.weight;
         reasons.push(firstMatch.reason);
@@ -323,21 +320,22 @@ export function rankPossibleMatches(application, candidates, options = {}) {
     const env = options.env ?? process.env;
     const threshold = options.threshold ?? matchPromptThreshold(env);
     const limit = options.limit ?? 10;
+    const applicationProfile = participantProfile(application);
     const matches = [];
 
     for (const candidate of candidates) {
         const doc = candidate.doc;
         const id = candidate.id ?? doc._id;
-        const result = scorePossibleMatch(application, doc);
+        const rightProfile = participantProfile(doc);
+        const result = scorePossibleMatch(application, doc, { applicationProfile });
         if (result.score < threshold) {
             continue;
         }
-        const profile = participantProfile(doc);
         matches.push({
             source: candidate.source,
             id,
-            type: profile.type,
-            name: profile.displayName,
+            type: rightProfile.type,
+            name: rightProfile.displayName,
             score: result.score,
             reasons: result.reasons,
             crossType: result.crossType
@@ -348,10 +346,11 @@ export function rankPossibleMatches(application, candidates, options = {}) {
         if (right.score !== left.score) {
             return right.score - left.score;
         }
-        if (left.id !== right.id) {
-            return String(left.id).localeCompare(String(right.id));
+        const byId = compareCodepoints(left.id, right.id);
+        if (byId !== 0) {
+            return byId;
         }
-        return String(left.source).localeCompare(String(right.source));
+        return compareCodepoints(left.source, right.source);
     });
 
     return {

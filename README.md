@@ -62,6 +62,7 @@ Required environment variables:
 | `REVIEW_DB_PASS` | Optional. CouchDB password for the review database; defaults to `DB_PASS` |
 | `REVIEW_INTAKE_SERVICE_ACCOUNTS` | Optional. Comma-separated service-account emails permitted to POST applications; unset disables intake (401) |
 | `REVIEW_INTAKE_AUDIENCE` | Optional. Expected Google ID-token audience for intake auth; defaults to `API_URL` |
+| `MATCH_PROMPT_THRESHOLD` | Optional. Minimum duplicate-match score for `GET /review/applications/{id}/possible-matches` (default `50`; weighted scores are not capped at 100) |
 | `GOOGLE_SERVICE_ACCOUNT_EMAIL` | Service account email (local dev) |
 | `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` | Service account private key (local dev) |
 | `RATE_LIMIT_AUTH_FAILURE_MAX` | Max `401` responses per client IP per window before `429` (default `50`) |
@@ -98,7 +99,9 @@ Parity comparer and deny-list tests are included in `npm test`. They do not cont
 
 ### CouchDB design documents (`_design/basic`, `_design/hf-app-review`)
 
-View and list source for `_design/basic` is under `couchdb/design/basic/`. The review applications view (`new_apps`) is under `couchdb/design/hf-app-review/`. Deploy with `npm run deploy-design` (dry run by default, `basic`). Use `--design hf-app-review` for the review database (`DEV_REVIEW_DB_NAME` / `PRD_REVIEW_DB_NAME`). Use `--apply --env dev` or `--apply --env prd` to write; see `scripts/design/README.md`. **Changing a view rebuilds its index** in CouchDB after deploy.
+View and list source for `_design/basic` is under `couchdb/design/basic/`. The review applications view (`new_apps`) is under `couchdb/design/hf-app-review/`. Duplicate matching for review applications uses the additive `match_by_last_name` and `match_by_phone` views in both design documents. Deploy with `npm run deploy-design` (dry run by default, `basic`). Use `--design hf-app-review` for the review database (`DEV_REVIEW_DB_NAME` / `PRD_REVIEW_DB_NAME`). Use `--apply --env dev` or `--apply --env prd` to write; see `scripts/design/README.md`. **Changing a view rebuilds its index** in CouchDB after deploy.
+
+Reviewers with `applications:review` can call **`GET /review/applications/{id}/possible-matches`** to load scored duplicate candidates from the logistics and review databases. The handler queries at most **100 rows per view key** (last name and each phone); extra documents sharing that key are not retrieved. Set `MATCH_PROMPT_THRESHOLD` to control the minimum score (default 50).
 
 ### Data parity harness (optional, live databases)
 
