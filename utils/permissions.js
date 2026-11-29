@@ -92,6 +92,8 @@ export const ROUTE_PERMISSIONS = Object.freeze({
     'GET /exports/flight': Object.freeze(['exports:read']),
     'GET /exports/callcenterfollowup': Object.freeze(['exports:read']),
     'GET /exports/tourlead': Object.freeze(['exports:read']),
+    'GET /reports': Object.freeze(['exports:read']),
+    'GET /reports/:id': Object.freeze(['exports:read']),
     'GET /review/applications': Object.freeze(['applications:review']),
     'GET /review/applications/:id': Object.freeze(['applications:review']),
     'GET /review/applications/:id/possible-matches': Object.freeze(['applications:review']),

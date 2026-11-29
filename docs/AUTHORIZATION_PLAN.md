@@ -201,7 +201,7 @@ READ  ⊂  WRITE  ⊂  FULL          MEDICAL (separate)      REVIEW (separate)
 | Permission | Granted by | Endpoints |
 |---|---|---|
 | `records:read` | READ, WRITE, FULL | `GET /search`, `POST /query` (read-only Mango proxy), `GET /docs/:id`, `GET /docs/:id/revisions`, `GET /docs/:id/diff`, `GET /veterans/search`, `GET /veterans/:id`, `GET /guardians/:id`, `GET /flights`, `GET /flights/:id`, `GET /flights/:id/assignments`, `GET /flights/:id/detail`, `GET /waitlist`, `GET /waitlist/veteran-groups`, `GET /recent-activity` |
-| `exports:read` | READ, WRITE, FULL | `GET /exports/flight`, `GET /exports/callcenterfollowup`, `GET /exports/tourlead` (decided: the existing exports are READ) |
+| `exports:read` | READ, WRITE, FULL | `GET /exports/flight`, `GET /exports/callcenterfollowup`, `GET /exports/tourlead`, `GET /reports`, `GET /reports/:id` (decided: the existing exports are READ) |
 | `records:write` | WRITE, FULL | `POST /veterans`, `PUT /veterans/:id`, `POST /guardians`, `PUT /guardians/:id`, and every `PATCH /veterans/:id/*` and `PATCH /guardians/:id/*` field endpoint, **including `PATCH /veterans/:id/medical-form` and `PATCH /veterans/:id/medical-review`** |
 | `records:delete` | FULL | `DELETE /veterans/:id`, `DELETE /guardians/:id` |
 | `documents:admin` | FULL | `POST /docs`, `PUT /docs/:id`, `DELETE /docs/:id`. These are the generic document writes that bypass the type-specific routes |

@@ -269,6 +269,15 @@ to `POST <API_URL>/review/applications`. Remove the `cburi`, `cbusr`, and
 `cbpwd` form fields — CouchDB credentials are no longer passed through the
 intake payload.
 
+### Reports
+
+Both endpoints require `exports:read` (same as the CSV export routes).
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/reports` | List reports the caller may run (no database call). |
+| `GET` | `/reports/:id` | Run one report. `flight-packet` requires query `flightId`, the flight document `_id`. |
+
 ### Flight status utilities
 
 Both endpoints require `flights:manage`. They change each person's `flight.status`

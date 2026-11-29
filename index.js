@@ -74,6 +74,7 @@ import { getWaitlist } from './routes/waitlist.js';
 import { getWaitlistVeteranGroups } from './routes/waitlist-veteran-groups.js';
 import { getRecentActivity } from './routes/recent-activity.js';
 import { exportFlightCsv, exportCallCenterFollowUpCsv, exportTourLeadCsv } from './routes/exports.js';
+import { listReports, runReport } from './routes/reports.js';
 import {
     createReviewApplication,
     listReviewApplications,
@@ -259,6 +260,9 @@ app.get("/recent-activity", authenticate, requireRoutePermission('GET', '/recent
 app.get("/exports/flight", authenticate, requireRoutePermission('GET', '/exports/flight'), dbSession, exportFlightCsv);
 app.get("/exports/callcenterfollowup", authenticate, requireRoutePermission('GET', '/exports/callcenterfollowup'), dbSession, exportCallCenterFollowUpCsv);
 app.get("/exports/tourlead", authenticate, requireRoutePermission('GET', '/exports/tourlead'), dbSession, exportTourLeadCsv);
+
+app.get("/reports", authenticate, requireRoutePermission('GET', '/reports'), listReports);
+app.get("/reports/:id", authenticate, requireRoutePermission('GET', '/reports/:id'), dbSession, runReport);
 
 // Application review routes (separate review database)
 // Intake is called by the hf_appcollector Cloud Function with a service-account ID token.

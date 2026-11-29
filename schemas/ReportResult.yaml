@@ -1,0 +1,51 @@
+type: object
+properties:
+  report:
+    type: object
+    properties:
+      id:
+        type: string
+      title:
+        type: string
+    required: [id, title]
+  params:
+    type: object
+    additionalProperties: true
+  warnings:
+    type: array
+    items:
+      type: string
+  sections:
+    type: array
+    items:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        group:
+          type: string
+        meta:
+          type: object
+          additionalProperties: true
+        columns:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              label:
+                type: string
+              type:
+                type: string
+            required: [id, label, type]
+        rows:
+          type: array
+          items:
+            type: object
+            additionalProperties:
+              type: string
+      required: [id, title, group, columns, rows]
+required: [report, params, warnings, sections]

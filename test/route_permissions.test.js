@@ -202,7 +202,7 @@ describe('Phase 3 route permissions', () => {
                 const dataRoutes = mounted.filter((route) => route.key !== 'GET /openapi.json');
                 // GET /reports and GET /reports/:id are specified but not mounted yet.
                 // Mounting them in the implementation phase makes this 67.
-                expect(dataRoutes).to.have.length(65);
+                expect(dataRoutes).to.have.length(67);
                 for (const route of dataRoutes) {
                     expect(['authenticate', 'authenticateIntake'], route.key).to.include(route.name);
                 }

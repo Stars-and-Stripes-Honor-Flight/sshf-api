@@ -366,6 +366,10 @@ export async function updateFlight(req, res) {
             _id: docId,
             _rev: currentDoc._rev
         });
+
+        if (!Object.prototype.hasOwnProperty.call(req.body, 'stops')) {
+            updatedFlight.stops = structuredClone(currentFlight.stops);
+        }
         
         // Preserve server-controlled fields
         updatedFlight.type = 'Flight'; // Force type to remain "Flight"
