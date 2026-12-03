@@ -1,9 +1,12 @@
+import { parseViewLimit } from '../utils/view_limit.js';
+
 export class SearchRequest {
     static PHONE_PREFILTER_FETCH_LIMIT = 10000;
+    static DEFAULT_LIMIT = 25;
 
     constructor(data = {}) {
         // Set defaults
-        this.limit = data.limit || 25;
+        this.limit = parseViewLimit(data.limit, SearchRequest.DEFAULT_LIMIT);
         this.lastname = data.lastname || '';
         // basic/all_by_name, all_by_status_and_name, and all_by_flight_and_name
         // emit doc.name.last.replace(/['\. ]/g, '') with case unchanged.
@@ -52,12 +55,10 @@ export class SearchRequest {
         const params = new URLSearchParams();
         const viewName = this.getViewName();
         
-        if (this.limit) {
-            const dbLimit = this.needsPhonePostFilter()
-                ? SearchRequest.PHONE_PREFILTER_FETCH_LIMIT
-                : this.limit;
-            params.append('limit', dbLimit);
-        }
+        const dbLimit = this.needsPhonePostFilter()
+            ? SearchRequest.PHONE_PREFILTER_FETCH_LIMIT
+            : this.limit;
+        params.append('limit', dbLimit);
 
         // Set startkey and endkey based on view type
         if (viewName === 'all_by_phone_number2') {

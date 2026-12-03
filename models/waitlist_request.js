@@ -1,3 +1,5 @@
+import { parseViewLimit } from '../utils/view_limit.js';
+
 export class WaitlistRequest {
     constructor(data = {}) {
         // Type is required - 'veterans' or 'guardians'
@@ -7,13 +9,10 @@ export class WaitlistRequest {
         this.offset = data.offset !== undefined && data.offset !== null 
             ? parseInt(data.offset, 10) 
             : 0;
-        this.limit = data.limit !== undefined && data.limit !== null 
-            ? parseInt(data.limit, 10) 
-            : 20;
+        this.limit = parseViewLimit(data.limit, 20);
         
         // Ensure non-negative values
         if (this.offset < 0) this.offset = 0;
-        if (this.limit < 1) this.limit = 20;
     }
 
     /**
