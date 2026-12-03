@@ -15,6 +15,10 @@
  *   quote a value only when it is truthy and length > 0, then trim
  *   numbers and true are unquoted; 0, false, and empty are omitted
  *   service.activity is the only field that turns " into ''
+ *
+ * Where the formatters intentionally differ from the lists: every quoted cell
+ * doubles embedded quotes, and a cell that starts with =, +, -, or @ gets a
+ * leading single quote so spreadsheets keep it as text.
  *   Alpha/Bravo gain a space after the word, then the cell is trimmed,
  *   so Alpha4 becomes "Alpha 4" and a bus of Alpha stays "Alpha"
  *   pair names split on spaces; a single token is the last name
@@ -509,14 +513,17 @@ describe('frozen CouchDB list CSV fixtures', () => {
 });
 
 describe('models/export_csv.js', () => {
-    async function matches(listSource, formatName, rows) {
-        const expected = runList(listSource, structuredClone(rows));
+    async function matches(listSource, formatName, rows, escapeCells = (csv) => csv) {
+        const expected = escapeCells(runList(listSource, structuredClone(rows)));
         const mod = await loadFormatters();
         expect(mod[formatName](structuredClone(rows))).to.equal(expected);
     }
 
-    it('formatFlightCsv matches the flight-csv list', async () => {
-        await matches(FLIGHT_LIST, 'formatFlightCsv', flightQuirkRows());
+    it('formatFlightCsv matches the flight-csv list, with embedded quotes doubled', async () => {
+        await matches(FLIGHT_LIST, 'formatFlightCsv', flightQuirkRows(), (csv) => {
+            expect(csv).to.include('"Say "hi""');
+            return csv.replace('"Say "hi""', '"Say ""hi"""');
+        });
     });
 
     it('formatFlightCsv matches the flight-csv list for veterans only', async () => {
