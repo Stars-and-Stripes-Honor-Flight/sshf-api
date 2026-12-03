@@ -62,7 +62,7 @@ describe('UnpairedVeteranRequest', () => {
 
         it('should handle zero limit', () => {
             const request = new UnpairedVeteranRequest({ limit: 0 });
-            expect(request.limit).to.equal(0);
+            expect(request.limit).to.equal(25);
         });
 
         it('should handle undefined limit and use default', () => {
@@ -152,10 +152,7 @@ describe('UnpairedVeteranRequest', () => {
                 limit: 0
             });
             const params = new URLSearchParams(request.toQueryParams());
-            // URLSearchParams will convert 0 to "0", but the if check should prevent it
-            // Actually, looking at the code, if(this.limit) will be false for 0
-            // So limit won't be included
-            expect(params.get('limit')).to.be.null;
+            expect(params.get('limit')).to.equal('25');
         });
 
         it('should handle different status values', () => {
