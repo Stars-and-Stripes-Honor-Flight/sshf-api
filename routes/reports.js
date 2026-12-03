@@ -8,8 +8,7 @@ import {
 } from '../reports/registry.js';
 import { dbFetch, DatabaseSessionError, stableDatabaseError } from '../utils/db.js';
 import { buildCouchDocumentUrlOrRespond } from '../utils/document_id.js';
-
-const VIEW_PAGE_SIZE = 500;
+import { readExactView } from '../utils/exact_view.js';
 
 function databaseBase() {
     return `${process.env.DB_URL}/${process.env.DB_NAME}`;
@@ -21,47 +20,10 @@ function reportDefinitions(req) {
         : REPORT_DEFINITIONS;
 }
 
-async function readFlightPairings(req, flightName) {
-    const rows = [];
-    let startkey = [flightName];
-    let startkeyDocId = null;
-    const endkey = JSON.stringify([flightName, {}]);
-
-    for (;;) {
-        const params = new URLSearchParams();
-        params.set('startkey', JSON.stringify(startkey));
-        params.set('endkey', endkey);
-        params.set('include_docs', 'true');
-        params.set('limit', String(VIEW_PAGE_SIZE));
-        if (startkeyDocId !== null) {
-            params.set('startkey_docid', startkeyDocId);
-            params.set('skip', '1');
-        }
-
-        const response = await dbFetch(
-            req,
-            `${databaseBase()}/_design/basic/_view/flight_pairings?${params.toString()}`
-        );
-        if (!response.ok) {
-            let data = {};
-            try {
-                data = await response.json();
-            } catch {
-                data = {};
-            }
-            throw new Error(stableDatabaseError('Failed to read flight pairings', data, response.status));
-        }
-
-        const data = await response.json();
-        const page = Array.isArray(data?.rows) ? data.rows : [];
-        rows.push(...page);
-        if (page.length < VIEW_PAGE_SIZE) {
-            return rows;
-        }
-        const last = page[page.length - 1];
-        startkey = last.key;
-        startkeyDocId = last.id;
-    }
+function readFlightPairings(req, flightName) {
+    return readExactView(req, 'flight_pairings', flightName, {
+        errorMessage: 'Failed to read flight pairings'
+    });
 }
 
 /**
