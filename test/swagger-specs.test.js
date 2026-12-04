@@ -522,4 +522,60 @@ describe('OpenAPI spec generation', () => {
         expect(description).to.match(/Tour Lead/);
         expect(description).to.include('$');
     });
+
+    it('documents GET /dashboard in 2.1.0 with Dashboard and records:read', () => {
+        expect(specs.info.version).to.equal('2.1.0');
+
+        const operation = specs.paths['/dashboard']?.get;
+        expect(operation, 'missing GET /dashboard').to.be.an('object');
+        expect(operation['x-required-permission']).to.equal('records:read');
+        expect(operation.security).to.deep.equal([{ GoogleAuth: [] }]);
+        expect(operation.parameters || []).to.deep.equal([]);
+        expect(operation.responses).to.include.all.keys('200', '401', '403', '500', '503');
+        expect(operation.responses['200'].content['application/json'].schema.$ref)
+            .to.equal('#/components/schemas/Dashboard');
+
+        const schema = specs.components?.schemas?.Dashboard;
+        expect(schema, 'missing Dashboard schema').to.be.an('object');
+        expect(schema.type).to.equal('object');
+        expect(schema.required).to.have.members(['generated_at', 'waitlist', 'flights']);
+        expect(schema.properties).to.not.have.property('widgets');
+        expect(schema.properties.waitlist.required).to.have.members([
+            'veterans',
+            'oldest_application_date'
+        ]);
+        expect(schema.properties.waitlist.properties).to.not.have.property('guardians');
+
+        const flight = schema.properties.flights.items;
+        expect(flight.required).to.have.members([
+            'id',
+            'name',
+            'flight_date',
+            'capacity',
+            'available_seats',
+            'veterans',
+            'guardians',
+            'crew'
+        ]);
+        expect(flight.properties.veterans.required).to.have.members([
+            'assigned',
+            'confirmed',
+            'seated',
+            'mail_received'
+        ]);
+        expect(flight.properties.guardians.required).to.have.members([
+            'assigned',
+            'confirmed',
+            'seated',
+            'training_complete'
+        ]);
+        expect(flight.properties.crew.required).to.have.members([
+            'assigned',
+            'confirmed',
+            'seated',
+            'training_complete'
+        ]);
+        expect(flight.properties.veterans.properties).to.not.have.property('training_complete');
+        expect(flight.properties.guardians.properties).to.not.have.property('mail_received');
+    });
 });
