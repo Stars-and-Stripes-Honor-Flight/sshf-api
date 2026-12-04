@@ -1,4 +1,9 @@
-import { Guardian, applyStoredCrewOnUpdate } from '../models/guardian.js';
+import {
+    Guardian,
+    applyStoredCrewOnUpdate,
+    MAX_PAIRING_CHANGES_PER_SAVE,
+    PAIRING_CHANGE_LIMIT_ERROR
+} from '../models/guardian.js';
 import { Veteran } from '../models/veteran.js';
 import { VALID_BUSES } from '../models/flight_detail.js';
 import { dbFetch, DatabaseSessionError, stableDatabaseError } from '../utils/db.js';
@@ -308,13 +313,20 @@ async function updateVeteranGuardianReference(veteranId, guardianId, guardianNam
  *             $ref: '#/components/schemas/Guardian'
  *     responses:
  *       200:
- *         description: Guardian record updated successfully. When veteran.pairings array is modified, the affected veteran records are automatically updated to reflect the pairing changes. History entries are added to both guardian and veteran records.
+ *         description: Guardian record updated successfully. When veteran.pairings array is modified, the affected veteran records are automatically updated to reflect the pairing changes. History entries are added to both guardian and veteran records. One save may add or remove at most 100 veteran pairings in total (repeated ids count once per entry).
  *         content:
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/Guardian'
  *       400:
- *         description: Invalid document id, invalid guardian data, or document is not a guardian record
+ *         description: Invalid document id, invalid guardian data, document is not a guardian record, or the save would add or remove more than 100 veteran pairings ("A guardian save may add or remove at most 100 veteran pairings"). No veteran or guardian record is written when the pairing limit is exceeded.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 error:
+ *                   type: string
  *       404:
  *         description: Guardian not found
  *       401:
@@ -412,6 +424,11 @@ export async function updateGuardian(req, res) {
         // Identify added and removed veterans
         const addedVeterans = newPairings.filter(p => !currentPairingIds.has(p.id));
         const removedVeterans = currentPairings.filter(p => !newPairingIds.has(p.id));
+
+        // Each entry (duplicates included) costs one veteran read and one write below.
+        if (addedVeterans.length + removedVeterans.length > MAX_PAIRING_CHANGES_PER_SAVE) {
+            return res.status(400).json({ error: PAIRING_CHANGE_LIMIT_ERROR });
+        }
         
         // Generate timestamp for history entries
         const now = new Date();

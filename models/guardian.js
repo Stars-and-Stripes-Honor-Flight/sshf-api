@@ -10,6 +10,10 @@ export const VALID_CREW_POSITIONS = Object.freeze([
     'Photographer'
 ]);
 
+export const MAX_PAIRING_CHANGES_PER_SAVE = 100;
+export const PAIRING_CHANGE_LIMIT_ERROR =
+    `A guardian save may add or remove at most ${MAX_PAIRING_CHANGES_PER_SAVE} veteran pairings`;
+
 const INVALID_CREW_POSITION = 'Invalid crew position';
 const CREW_USERNAME_REQUIRED = 'Comms username is required when a crew position is set';
 
