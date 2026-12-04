@@ -2,11 +2,13 @@
  * Home page dashboard contract.
  *
  * models/dashboard.js exports foldWaitlistCounts(rows),
- * oldestApplicationDate(keys), summarizeFlight(flight, rows),
- * DASHBOARD_CACHE_TTL_MS, and clearDashboardCache().
- * routes/dashboard.js exports getDashboard(req, res).
+ * summarizeFlight(flight, rows), DASHBOARD_CACHE_TTL_MS, and
+ * clearDashboardCache(). routes/dashboard.js exports getDashboard(req, res).
  * Neither module fetches. getDashboard reads DB_URL and DB_NAME per request.
  * req.dashboardNow(), when it is a function, is the clock in epoch ms.
+ *
+ * Waitlist counts come from waitlist_veterans rows with include_docs.
+ * The view key is the tier-date string and is not the bucket.
  *
  * The modules are not implemented yet. These tests fail until they are.
  */
@@ -41,7 +43,6 @@ function model() {
     }
     for (const name of [
         'foldWaitlistCounts',
-        'oldestApplicationDate',
         'summarizeFlight',
         'clearDashboardCache'
     ]) {
@@ -70,8 +71,19 @@ function zeroTypes() {
     return Object.fromEntries(VET_TYPES.map((type) => [type, 0]));
 }
 
-function countRow(bucket, status, value) {
-    return { key: [bucket, status], value };
+const WAITLIST_STATUSES = ['Active', 'Future-Fall', 'Future-Spring', 'Future-PostRestriction'];
+
+function waitlistRow(id, vetType, status = 'Active', key = '4-1955-07-27') {
+    const doc = {
+        _id: id,
+        type: 'Veteran',
+        name: { first: PERSON_TOKEN, last: 'Example' },
+        flight: { id: 'None', status, group: '' }
+    };
+    if (vetType !== undefined) {
+        doc.vet_type = vetType;
+    }
+    return { id, key, value: '', doc };
 }
 
 function flightDoc(fields) {
@@ -137,19 +149,27 @@ function category(assigned, confirmed, seated, extra) {
 }
 
 describe('dashboard model', () => {
-    it('folds waitlist counts across all waitlist statuses and keeps each stored type', () => {
+    it('folds waitlist documents across all waitlist statuses and keeps each stored type', () => {
         const { foldWaitlistCounts } = model();
-        const counts = foldWaitlistCounts([
-            countRow('WWII', 'Active', 2),
-            countRow('WWII', 'Future-Fall', 1),
-            countRow('Korea', 'Future-Spring', 4),
-            countRow('Cold War', 'Active', 1),
-            countRow('Gulf War', 'Future-PostRestriction', 1),
-            countRow('Afghanistan', 'Active', 1),
-            countRow('Iraq', 'Active', 1),
-            countRow('Other', 'Active', 1),
-            countRow('Modern', 'Active', 3)
-        ]);
+        const rows = [
+            waitlistRow('wwii-active', 'WWII', 'Active', '1-2024-04-04'),
+            waitlistRow('wwii-fall', 'WWII', 'Future-Fall', '4-1990-01-01'),
+            waitlistRow('wwii-spring', 'WWII', 'Future-Spring', '4-1980-01-01'),
+            waitlistRow('korea-1', 'Korea', 'Future-Spring', '4-1955-07-27'),
+            waitlistRow('korea-2', 'Korea', 'Future-Spring', '4-1955-07-27'),
+            waitlistRow('korea-3', 'Korea', 'Future-Spring', '4-1955-07-27'),
+            waitlistRow('korea-4', 'Korea', 'Future-Spring', '4-1955-07-27'),
+            waitlistRow('cold-war', 'Cold War', 'Active', '4-2001-01-01'),
+            waitlistRow('gulf', 'Gulf War', 'Future-PostRestriction', '4-2001-01-01'),
+            waitlistRow('afghanistan', 'Afghanistan', 'Active', '4-2001-01-01'),
+            waitlistRow('iraq', 'Iraq', 'Active', '4-2001-01-01'),
+            waitlistRow('other', 'Other', 'Active', '4-2001-01-01'),
+            waitlistRow('modern-1', 'Modern', 'Active', '4-2001-01-01'),
+            waitlistRow('modern-2', 'Modern', 'Active', '4-2001-01-01'),
+            waitlistRow('modern-3', 'Modern', 'Active', '4-2001-01-01')
+        ];
+        expect(WAITLIST_STATUSES).to.include.members(rows.map((row) => row.doc.flight.status));
+        const counts = foldWaitlistCounts(rows);
         expect(counts).to.deep.equal({
             ...zeroTypes(),
             WWII: 3,
@@ -163,34 +183,37 @@ describe('dashboard model', () => {
         });
     });
 
-    it('ignores a status outside the waitlist and does not add a guardian total', () => {
+    it('counts a missing, null, or blank vet_type as WWII', () => {
         const { foldWaitlistCounts } = model();
         const counts = foldWaitlistCounts([
-            countRow('Vietnam', 'Flown', 9),
-            countRow('Vietnam', 'Removed', 4),
-            countRow('Vietnam', 'Deceased', 4),
-            countRow('Vietnam', 'Active', 1)
+            waitlistRow('type-missing', undefined),
+            waitlistRow('type-null', null),
+            waitlistRow('type-blank', ''),
+            waitlistRow('stored-korea', 'Korea')
+        ]);
+        expect(counts.WWII).to.equal(3);
+        expect(counts.Korea).to.equal(1);
+    });
+
+    it('ignores a status outside the waitlist, an assigned veteran, a guardian, and a row with no document', () => {
+        const { foldWaitlistCounts } = model();
+        const assigned = waitlistRow('assigned', 'Vietnam', 'Active');
+        assigned.doc.flight.id = 'SSHF-Test-2026';
+        const guardian = waitlistRow('guardian', 'Korea', 'Active');
+        guardian.doc.type = 'Guardian';
+        const counts = foldWaitlistCounts([
+            waitlistRow('flown', 'Vietnam', 'Flown'),
+            waitlistRow('removed', 'Vietnam', 'Removed'),
+            waitlistRow('deceased', 'Vietnam', 'Deceased'),
+            assigned,
+            guardian,
+            { id: 'gone', key: '1-2020-01-01', value: null, doc: null },
+            waitlistRow('active', 'Vietnam', 'Active')
         ]);
         expect(counts.Vietnam).to.equal(1);
         expect(counts.WWII).to.equal(0);
+        expect(counts.Korea).to.equal(0);
         expect(counts).to.not.have.property('guardians');
-    });
-
-    it('oldest application date is the earliest calendar date and is only a date', () => {
-        const { oldestApplicationDate } = model();
-        const date = oldestApplicationDate([
-            '1-2024-04-04',
-            '4-1955-07-27',
-            '2-1990-01-01'
-        ]);
-        expect(date).to.equal('1955-07-27');
-        expect(date).to.be.a('string');
-    });
-
-    it('ignores a waitlist key that does not end in a date and returns null when none exist', () => {
-        const { oldestApplicationDate } = model();
-        expect(oldestApplicationDate(['1-undefined', '2-not-a-date'])).to.equal(null);
-        expect(oldestApplicationDate([])).to.equal(null);
     });
 
     it('counts veterans, guardians, and crew from crew.crew_position', () => {
@@ -372,7 +395,7 @@ describe('GET /dashboard', () => {
     function installFetch(pages) {
         global.fetch = sinon.stub().callsFake(async (url) => {
             const href = String(url);
-            if (/_find|hf-app-review|flight_status_counts|waitlist_guardians|flight_assignment/.test(href)) {
+            if (/_find|hf-app-review|flight_status_counts|waitlist_counts|waitlist_veterans_active|waitlist_guardians|flight_assignment/.test(href)) {
                 throw new Error(`unexpected fetch ${href}`);
             }
             for (const page of pages) {
@@ -415,21 +438,12 @@ describe('GET /dashboard', () => {
         });
         return [
             {
-                match: (href) => href.includes('/_view/waitlist_counts'),
-                body: {
-                    rows: [
-                        countRow('WWII', 'Active', 1),
-                        countRow('Korea', 'Future-Fall', 2)
-                    ]
-                }
-            },
-            {
                 match: (href) => href.includes('/_view/waitlist_veterans'),
                 body: {
                     rows: [
-                        { id: PERSON_ID, key: '1-2024-04-04', value: null },
-                        { id: 'person-hidden-2', key: '4-1955-07-27', value: null },
-                        { id: 'person-hidden-3', key: '1-undefined', value: null }
+                        waitlistRow(PERSON_ID, 'WWII', 'Active', '1-2024-04-04'),
+                        waitlistRow('person-hidden-2', 'Korea', 'Future-Fall', '4-1955-07-27'),
+                        waitlistRow('person-hidden-3', 'Korea', 'Future-Spring', '4-1999-01-01')
                     ]
                 }
             },
@@ -476,10 +490,10 @@ describe('GET /dashboard', () => {
         expect(body).to.have.keys('generated_at', 'waitlist', 'flights');
         expect(body).to.not.have.property('widgets');
         expect(body.generated_at).to.equal('2026-12-04T15:18:00.000Z');
-        expect(body.waitlist).to.have.keys('veterans', 'oldest_application_date');
+        expect(body.waitlist).to.have.keys('veterans');
         expect(body.waitlist).to.not.have.property('guardians');
+        expect(body.waitlist).to.not.have.property('oldest_application_date');
         expect(body.waitlist.veterans).to.deep.equal({ ...zeroTypes(), WWII: 1, Korea: 2 });
-        expect(body.waitlist.oldest_application_date).to.equal('1955-07-27');
         expect(body.flights.map((flight) => flight.id)).to.deep.equal([FLIGHT_PAST, FLIGHT_NEXT]);
         expect(body.flights[0]).to.include({
             id: FLIGHT_PAST,
@@ -494,14 +508,14 @@ describe('GET /dashboard', () => {
         expect(body.flights[1].available_seats).to.equal(10);
 
         const hrefs = global.fetch.getCalls().map((call) => String(call.args[0]));
-        const countsUrl = hrefs.find((href) => href.includes('/_view/waitlist_counts'));
         const veteransUrl = hrefs.find((href) => href.includes('/_view/waitlist_veterans'));
         const flightsUrl = hrefs.find((href) => href.includes('/_view/flights'));
         const pastUrl = hrefs.find((href) => href.includes('/_view/flight_pairings') && href.includes(PAST_NAME));
-        expect(countsUrl, 'waitlist_counts').to.be.a('string');
-        expect(countsUrl).to.include('group=true');
         expect(veteransUrl, 'waitlist_veterans').to.be.a('string');
-        expect(veteransUrl).to.not.include('include_docs=true');
+        expect(veteransUrl).to.include('include_docs=true');
+        expect(veteransUrl).to.not.include('limit=');
+        expect(veteransUrl).to.not.include('skip=');
+        expect(hrefs.some((href) => href.includes('waitlist_counts'))).to.equal(false);
         expect(flightsUrl, 'flights').to.include('limit=500');
         expect(flightsUrl).to.include('include_docs=true');
         expect(flightsUrl).to.include('descending=true');
@@ -526,18 +540,17 @@ describe('GET /dashboard', () => {
         expect(serialized).to.not.include('email');
     });
 
-    it('returns zeros, a null date, and no flights when the views are empty', async () => {
+    it('returns zeros and no flights when the views are empty', async () => {
         const getDashboard = handler();
         installFetch([
-            { match: (href) => href.includes('/_view/waitlist_counts'), body: { rows: [] } },
             { match: (href) => href.includes('/_view/waitlist_veterans'), body: { rows: [] } },
             { match: (href) => href.includes('/_view/flights'), body: { rows: [] } }
         ]);
         await getDashboard(req, res);
         const body = res.json.firstCall.args[0];
         expect(res.status.called).to.equal(false);
+        expect(body.waitlist).to.have.keys('veterans');
         expect(body.waitlist.veterans).to.deep.equal(zeroTypes());
-        expect(body.waitlist.oldest_application_date).to.equal(null);
         expect(body.flights).to.deep.equal([]);
     });
 

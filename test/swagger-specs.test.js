@@ -540,11 +540,9 @@ describe('OpenAPI spec generation', () => {
         expect(schema.type).to.equal('object');
         expect(schema.required).to.have.members(['generated_at', 'waitlist', 'flights']);
         expect(schema.properties).to.not.have.property('widgets');
-        expect(schema.properties.waitlist.required).to.have.members([
-            'veterans',
-            'oldest_application_date'
-        ]);
+        expect(schema.properties.waitlist.required).to.deep.equal(['veterans']);
         expect(schema.properties.waitlist.properties).to.not.have.property('guardians');
+        expect(schema.properties.waitlist.properties).to.not.have.property('oldest_application_date');
 
         const flight = schema.properties.flights.items;
         expect(flight.required).to.have.members([

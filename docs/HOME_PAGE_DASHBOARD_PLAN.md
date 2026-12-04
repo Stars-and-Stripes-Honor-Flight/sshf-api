@@ -7,8 +7,11 @@ That dashboard ships first. sshf-ui #323 does not block it.
 
 **Status:** revised and locked. The first strawman rolled conflicts into
 four tiers, counted waiting guardians, and used a bus / medical-level /
-apparel checklist. Those three choices are withdrawn. This document is
-the plan the tests pin. The tests-first commit adds tests only.
+apparel checklist. Those three choices are withdrawn. The oldest
+application date is also withdrawn. Waitlist counts by stored veteran
+type are the priority, and they are read from the existing
+`waitlist_veterans` view. This document is the plan the tests pin. The
+tests-first commit adds tests only.
 
 ## Summary
 
@@ -17,7 +20,7 @@ the plan the tests pin. The tests-first commit adds tests only.
 | Endpoint | `GET /dashboard`, `records:read`, JSON only |
 | Waitlist | One count per stored `vet_type`, across every waitlist status. No guardian total |
 | Missing `vet_type` | The WWII bucket. That is the #179 rule `doc.vet_type \|\| 'WWII'` |
-| Oldest date | Earliest calendar `app_date` on `waitlist_veterans`. Date only |
+| Waitlist read | Existing `waitlist_veterans` with `include_docs=true`. No new view |
 | Flights | Every flight `isFlightCompleted` rejects, including a past flight not yet completed |
 | People | Veterans; guardians whose `crew.crew_position` is empty; crew whose `crew.crew_position` is a non-empty string |
 | Seats | `capacity` minus that headcount. `nofly` people are included, matching the flight-page seat bar |
@@ -26,7 +29,8 @@ the plan the tests pin. The tests-first commit adds tests only.
 | PII | Aggregates, flight ids, flight names, and flight dates. No person fields |
 
 Out of scope: trend charts, role-limited widgets, reports, a guardian
-waitlist count, and the withdrawn readiness checklist.
+waitlist count, the oldest application date, the withdrawn readiness
+checklist, and a new design-doc view.
 
 ---
 
@@ -58,10 +62,9 @@ whose contents are `_count` becomes the CouchDB built-in
 
 [test/design-doc-guard.test.js](../test/design-doc-guard.test.js) requires
 every view under `couchdb/design/basic` to be referenced from production
-code, and the referenced set to equal `REQUIRED_VIEWS`. The new view is
-added to that list in the implementation commit, when the route names
-it. `npm run deploy-design` stays a dry run until a maintainer applies
-it. This phase does not deploy.
+code, and the referenced set to equal `REQUIRED_VIEWS`. This feature
+does not add or change a view, so that list stays as it is.
+`npm run deploy-design` is not part of this change.
 
 ### 1.3 Waitlist membership and #179
 
@@ -87,10 +90,41 @@ The same map orders rows with:
 blank type: those veterans sort in the WWII tier. They do not have a
 separate label. A stored string that is not in `conflictOrder`,
 including `Modern`, sorts in tier 4 with Cold War, Gulf War,
-Afghanistan, Iraq, and Other. The dashboard no longer uses that tier
-rollup. Each stored string is its own count. Missing, `null`, and `""`
-still add to WWII, because that is the #179 handling and it is not a
-ninth label.
+Afghanistan, Iraq, and Other.
+
+That key cannot produce one count per stored type. Tier 4 is a single
+number for Cold War, Gulf War, Afghanistan, Iraq, Other, and any
+unrecognized string. The emitted value is `doc.flight.group`, which is
+not the type. No other view in `_design/basic` emits the stored
+`vet_type` for this membership:
+
+| View | Why it does not answer the count |
+|---|---|
+| `waitlist_veterans_active` | Same tier key, and Active only |
+| `flight_assignment` | Pastes the type onto the end of a group label, and emits every veteran, including people who are not on the waitlist |
+| `all_by_status_and_name` | No `vet_type`. Includes guardians and people already on a flight |
+| `unpaired_veterans_by_last_name` | No `vet_type`. The filter is an empty guardian id, not waitlist membership |
+| `waitlist_guardians` | Guardians only. The dashboard does not count them |
+
+There is no Mango index in this repository. Adding one would be a new
+design-doc change.
+
+The handler therefore reads the existing `waitlist_veterans` view with
+`include_docs=true` and counts `doc.vet_type || "WWII"` in process.
+That is the same view and the same documents
+`GET /waitlist?type=veterans` already loads
+([models/waitlist_request.js](../models/waitlist_request.js) sets
+`include_docs`), without that route's page `limit`. The view index
+already restricts the rows to waitlist veterans. The dashboard does
+not scan the database.
+
+An example veteran document in the previous-app notes is about 6 KB.
+A waitlist of a few thousand documents is a few tens of megabytes,
+read once per cache window on each warm instance (dev max 2,
+production max 5). The flight half of this endpoint already loads
+`flight_pairings` with `include_docs=true`. A new `waitlist_counts`
+reduce would return a smaller body. It is not required for this cache,
+and this change does not add it.
 
 `waitlist_guardians` stays the guardian page. The dashboard does not
 read it and does not return a guardian waitlist count.
@@ -176,8 +210,7 @@ that body was built.
       "Afghanistan": 0,
       "Iraq": 0,
       "Other": 0
-    },
-    "oldest_application_date": null
+    }
   },
   "flights": [
     {
@@ -209,45 +242,43 @@ that body was built.
 }
 ```
 
-`waitlist.veterans` always has the eight `VET_TYPES` keys. A stored
-type outside that list, such as `Modern`, is an extra key. There is no
-`waitlist.guardians`. `oldest_application_date` is `YYYY-MM-DD` or
-`null`. `available_seats` is `capacity - (veterans.assigned + guardians.assigned + crew.assigned)`
+`waitlist` has one key, `veterans`. That object always has the eight
+`VET_TYPES` keys. A stored type outside that list, such as `Modern`, is
+an extra key. There is no `waitlist.guardians` and no application date.
+`available_seats` is `capacity - (veterans.assigned + guardians.assigned + crew.assigned)`
 and is not clamped. `generated_at` is `new Date(now).toISOString()`.
 
-Empty data is `200` with the eight zeros, `oldest_application_date:
-null`, and `"flights": []`.
+Empty data is `200` with the eight zeros and `"flights": []`.
 
 ### 2.1 Reads
 
 The handler reads `process.env.DB_URL` and `DB_NAME` on each request.
 
-1. `waitlist_counts?group=true`. Map key is `[bucket, status]`. `bucket`
-   is `doc.vet_type || "WWII"`. Membership matches `waitlist_veterans`.
-   One emit per document. `reduce.js` is `_count`. The handler adds the
-   four waitlist statuses. A status outside those four is ignored.
-2. `waitlist_veterans` with no `include_docs`. Each key is the existing
-   `tier-date` string. The date is the `YYYY-MM-DD` at the end of the
-   key. A key that does not end in a date is ignored. The result is the
-   earliest date, which can sit in a later tier than the first row.
-3. `flights` the same way as `GET /flights`: `limit=500`,
+1. `waitlist_veterans` with `include_docs=true`. No `limit`, no `skip`,
+   and no `group`. `foldWaitlistCounts` counts a row only when
+   `doc.type == "Veteran"`, `doc.flight.id == "None"`, and
+   `doc.flight.status` is one of the four waitlist statuses. The bucket
+   is `doc.vet_type || "WWII"`. The view key is not read. A row with no
+   `doc` is skipped.
+2. `flights` the same way as `GET /flights`: `limit=500`,
    `include_docs=true`, `descending=true`. Keep documents
    `isFlightCompleted` rejects. Sort the kept flights by `flight_date`
    ascending.
-4. For each kept flight, `flight_pairings` with the detail route's
+3. For each kept flight, `flight_pairings` with the detail route's
    range: `startkey=[name]`, `endkey=[name + "\\ufff0"]`,
    `include_docs=true`.
 
-No `waitlist_guardians`, `flight_assignment`, `flight_status_counts`,
-`_find`, or `hf-app-review` read. `flight_assignment` skips `nofly`, so
-it is the wrong population for this seat total.
+No `waitlist_counts`, `waitlist_veterans_active`, `waitlist_guardians`,
+`flight_assignment`, `flight_status_counts`, `_find`, or
+`hf-app-review` read. `flight_assignment` skips `nofly` and does not
+match waitlist membership, so it is the wrong population for both the
+seat total and the type counts.
 
 The pure functions live in `models/dashboard.js` and do not fetch:
 
 | Export | Role |
 |---|---|
-| `foldWaitlistCounts(rows)` | Grouped `waitlist_counts` rows to the veterans object |
-| `oldestApplicationDate(keys)` | View keys to one date or `null` |
+| `foldWaitlistCounts(rows)` | `waitlist_veterans` rows, with docs, to the veterans object |
 | `summarizeFlight(flight, rows)` | One flight doc plus `flight_pairings` rows |
 | `DASHBOARD_CACHE_TTL_MS` | `60000` |
 | `clearDashboardCache()` | Drops the module cache. Tests call it |
@@ -262,43 +293,34 @@ function, otherwise `Date.now`. A cached body is reused while
 
 | File | Change |
 |---|---|
-| `couchdb/design/basic/views/waitlist_counts/map.js` | New map |
-| `couchdb/design/basic/views/waitlist_counts/reduce.js` | `_count` |
 | `models/dashboard.js` | The exports in Section 2.1 |
 | `routes/dashboard.js` | `getDashboard` and its `@swagger` block |
 | `schemas/Dashboard.yaml` | The Section 2 object |
 | `index.js` | One registration |
 | `utils/permissions.js` | `GET /dashboard` → `records:read` |
-| `test/design-doc-guard.test.js` | Add `waitlist_counts` to `REQUIRED_VIEWS` |
 
-No version bump, no new environment variable, no change to the
-flight-detail or flight-assignment handlers, no change to
-`_design/hf-app-review`.
-
-Deploy stays a maintainer step after implementation: dry-run
-`npm run deploy-design`, then `--apply --env dev`, after the route
-that queries the view is ready to run. The tests-first commit does not
-deploy.
+No new view, no `deploy-design`, no change to
+`test/design-doc-guard.test.js`, no version bump, no new environment
+variable, no change to the flight-detail or flight-assignment handlers,
+no change to `_design/hf-app-review`.
 
 ---
 
 ## 4. Tests
 
 This phase adds the tests and does not add the modules. Each new test
-fails because the view file, `models/dashboard.js`, `routes/dashboard.js`,
-the mounted route, or the OpenAPI path is absent. Existing tests stay
-green. The count only goes up.
-
-`test/dashboard_views.test.js` loads the map in a `vm`, the same way as
-[test/waitlist_veterans_views.test.js](../test/waitlist_veterans_views.test.js).
+fails because `models/dashboard.js`, `routes/dashboard.js`, the mounted
+route, or the OpenAPI path is absent. Existing tests stay green. The
+count only goes up.
 
 `test/dashboard.test.js` calls the model exports and `getDashboard`
 with `global.fetch` stubbed. `test/route_permissions.test.js` and
 `test/swagger-specs.test.js` gain the cases below. `info.version`
-stays `2.1.0`.
+stays `2.1.0`. There is no view-file test. The count rules are pinned
+on the documents `waitlist_veterans` already returns.
 
 Manual check before merge, against the dev database: each veteran
-type total matches a count of `waitlist_veterans` rows with that
+type total matches a count of `waitlist_veterans` documents with that
 stored type, with blank types added to WWII. One open flight's
 assigned total matches the seat bar's person count, including `nofly`.
 Confirmed, seated, mail, and training have no single current widget
@@ -309,14 +331,15 @@ that uses this veteran / guardian / crew split.
 ## 5. Locked choices
 
 1. **Per stored type.** Do not roll Cold War, Gulf War, Afghanistan,
-   Iraq, and Other into one bucket. `Modern` is its own key.
+   Iraq, and Other into one bucket. `Modern` is its own key. The tier
+   number in the `waitlist_veterans` key is not the bucket.
 2. **Missing or blank type.** Count it as WWII. #179 already does that
    with `doc.vet_type || 'WWII'`. There is no separate missing label.
 3. **Waitlist statuses.** Sum `Active`, `Future-Fall`, `Future-Spring`,
    and `Future-PostRestriction`. Do not count only `Active`.
 4. **No guardian waitlist count.** Do not read `waitlist_guardians`.
-5. **Oldest date.** Earliest calendar date on `waitlist_veterans`, not
-   the first row. The value is the date string or `null`.
+5. **Existing view.** Read `waitlist_veterans` with `include_docs=true`
+   and no page limit. Do not add `waitlist_counts`.
 6. **Upcoming.** `isFlightCompleted` is false, past open flights
    included, `flight_date` ascending.
 7. **Three categories.** `crew.crew_position` empty (or missing) is a
@@ -327,4 +350,5 @@ that uses this veteran / guardian / crew split.
 9. **Removed and Deceased.** Include them when the pairing view does.
 10. **Shape, cache, auth, PII, version.** Fixed object in Section 2.
     60-second per-instance cache. `records:read`. `401` and `403`
-    before the handler. No person names or ids. `2.1.0` unchanged.
+    before the handler. No person names or ids. No application date.
+    `2.1.0` unchanged.
