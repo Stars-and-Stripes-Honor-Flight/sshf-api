@@ -1,4 +1,5 @@
 import { expect } from 'chai';
+import sinon from 'sinon';
 import { app } from '../index.js';
 import { requirePermission } from '../utils/auth.js';
 import { dbSession, reviewDbSession } from '../utils/db.js';
@@ -200,9 +201,7 @@ describe('Phase 3 route permissions', () => {
                     }
                 });
                 const dataRoutes = mounted.filter((route) => route.key !== 'GET /openapi.json');
-                // GET /reports and GET /reports/:id are specified but not mounted yet.
-                // Mounting them in the implementation phase makes this 67.
-                expect(dataRoutes).to.have.length(67);
+                expect(dataRoutes).to.have.length(68);
                 for (const route of dataRoutes) {
                     expect(['authenticate', 'authenticateIntake'], route.key).to.include(route.name);
                 }
@@ -541,6 +540,75 @@ describe('Phase 3 route permissions', () => {
             ]);
             expect(run.stack[2].handle).to.equal(dbSession);
             expect(run.stack[1].handle.requiredPermissions).to.deep.equal(['exports:read']);
+        });
+    });
+
+    describe('GET /dashboard', () => {
+        const originalDevOverride = process.env.AUTHZ_DEV_OVERRIDE_ROLES;
+
+        beforeEach(() => {
+            delete process.env.K_SERVICE;
+            delete process.env.AUTHZ_DEV_OVERRIDE_ROLES;
+            Object.assign(process.env, ROLE_ENV);
+        });
+
+        afterEach(() => {
+            if (originalDevOverride === undefined) {
+                delete process.env.AUTHZ_DEV_OVERRIDE_ROLES;
+            } else {
+                process.env.AUTHZ_DEV_OVERRIDE_ROLES = originalDevOverride;
+            }
+        });
+
+        it('requires records:read for GET /dashboard', () => {
+            expect(ROUTE_PERMISSIONS['GET /dashboard']).to.deep.equal(['records:read']);
+        });
+
+        it('lets READ pass and rejects a MEDICAL-only user before the handler', () => {
+            const route = listRoutes().find((item) => item.key === 'GET /dashboard');
+            expect(route, 'GET /dashboard is mounted').to.exist;
+
+            const allowed = invokeGate(route, userFor(['READ']));
+            expect(allowed.nextCalled).to.equal(true);
+            expect(allowed.res.statusCode).to.equal(null);
+
+            const denied = invokeGate(route, userFor(['MEDICAL']));
+            expect(denied.nextCalled).to.equal(false);
+            expect(denied.res.statusCode).to.equal(403);
+            expect(denied.res.body).to.deep.equal({
+                message: 'Forbidden: requires permission records:read',
+                requiredPermission: 'records:read'
+            });
+            expect(route.stack[route.stack.length - 1].handle.name).to.equal('getDashboard');
+        });
+
+        it('mounts authenticate, requirePermission, and dbSession before getDashboard', () => {
+            const route = listRoutes().find((item) => item.key === 'GET /dashboard');
+            expect(route, 'GET /dashboard is mounted').to.exist;
+            expect(route.stack.map((layer) => layer.handle.name)).to.deep.equal([
+                'authenticate',
+                'requirePermission',
+                'session',
+                'getDashboard'
+            ]);
+            expect(route.stack[1].handle.requiredPermissions).to.deep.equal(['records:read']);
+            expect(route.stack[2].handle).to.equal(dbSession);
+        });
+
+        it('returns 401 from authenticate before the handler runs', async () => {
+            const route = listRoutes().find((item) => item.key === 'GET /dashboard');
+            expect(route, 'GET /dashboard is mounted').to.exist;
+            global.fetch = sinon.stub();
+            const res = createRes();
+            let nextCalled = false;
+            await route.stack[0].handle({ headers: {} }, res, () => {
+                nextCalled = true;
+            });
+            expect(nextCalled).to.equal(false);
+            expect(res.statusCode).to.equal(401);
+            expect(res.body).to.deep.equal({ message: 'Unauthorized: No Bearer token provided' });
+            expect(global.fetch.called).to.equal(false);
+            expect(route.stack[0].handle.name).to.equal('authenticate');
         });
     });
 });
