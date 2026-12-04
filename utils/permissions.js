@@ -86,6 +86,7 @@ export const ROUTE_PERMISSIONS = Object.freeze({
     'POST /flights/:id/complete': Object.freeze(['flights:manage']),
     'POST /flights/future-status/activate': Object.freeze(['flights:manage']),
     'GET /flights/:id/detail': Object.freeze(['records:read']),
+    'GET /dashboard': Object.freeze(['records:read']),
     'GET /waitlist': Object.freeze(['records:read']),
     'GET /waitlist/veteran-groups': Object.freeze(['records:read']),
     'GET /recent-activity': Object.freeze(['records:read']),

@@ -70,6 +70,7 @@ import { listFlights, createFlight, retrieveFlight, updateFlight } from './route
 import { getFlightAssignments, addVeteransToFlight } from './routes/flight-assignments.js';
 import { completeFlight, activateFutureStatus } from './routes/flight-status.js';
 import { getFlightDetail } from './routes/flight-detail.js';
+import { getDashboard } from './routes/dashboard.js';
 import { getWaitlist } from './routes/waitlist.js';
 import { getWaitlistVeteranGroups } from './routes/waitlist-veteran-groups.js';
 import { getRecentActivity } from './routes/recent-activity.js';
@@ -248,6 +249,9 @@ app.post("/flights/:id/assignments", authenticate, requireRoutePermission('POST'
 
 // Flight detail routes
 app.get("/flights/:id/detail", authenticate, requireRoutePermission('GET', '/flights/:id/detail'), dbSession, getFlightDetail);
+
+// Dashboard route
+app.get("/dashboard", authenticate, requireRoutePermission('GET', '/dashboard'), dbSession, getDashboard);
 
 // Waitlist routes
 app.get("/waitlist", authenticate, requireRoutePermission('GET', '/waitlist'), dbSession, getWaitlist);

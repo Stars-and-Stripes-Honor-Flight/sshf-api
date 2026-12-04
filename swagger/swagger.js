@@ -149,7 +149,8 @@ const definition = {
       'FlightStatusBulkResult',
       'FutureStatusActivateRequest',
       'ReportCatalog',
-      'ReportResult'
+      'ReportResult',
+      'Dashboard'
     )
   },
   security: [
