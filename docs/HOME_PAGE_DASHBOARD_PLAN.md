@@ -158,24 +158,49 @@ string is a role, including a legacy value such as `Medical Lead` that
 the string. A guardian is never in both buckets. Veterans have no crew
 field.
 
-Mail Received is the veteran field `mail_call.received`
-([models/veteran.js](../models/veteran.js)). The model default is `""`.
-Flight detail copies it through `parseBoolean`: boolean `true` or the
-string `"true"` only. That is the dashboard rule.
+Confirmed, seated, mail received, and training complete are read from
+the person document on each `flight_pairings` row (`row.doc`). The
+handler loads that view with `include_docs=true`, the same parameter
+`GET /flights/:id/detail` uses. The view value is not the source.
 
-Training complete is the guardian field `flight.training_complete`
-([models/guardian.js](../models/guardian.js)). The model default is
-`false`. The same `parseBoolean` rule applies. A crew guardian's flag
-counts under crew, not under guardians.
+The view still emits its own flags
+([couchdb/design/basic/views/flight_pairings/map.js](../couchdb/design/basic/views/flight_pairings/map.js)).
+`value.confirmed` is `""` when `flight.confirmed_date` is truthy and
+`"unconfirmed"` otherwise. `value.seat` is `(flt.seat || "")`. Guardian
+rows also copy `flight.training_complete` onto `value.training_complete`.
+Mail received is not emitted. The dashboard ignores `value.confirmed`,
+`value.seat`, and `value.training_complete`. An empty `value.confirmed`
+is not confirmation. That flight-detail rule stays on the detail route.
 
-Confirmed on `flight_pairings` is `""` when `flight.confirmed_date` is
-set and `"unconfirmed"` otherwise. `FlightDetailPerson` treats `""`,
-`"confirmed"`, and boolean `true` as confirmed. The assignment view
-uses a different encoding (`"confirmed"` vs `" "`). The dashboard reads
-`flight_pairings`, so it uses the detail rule.
+Confirmed, for a veteran, a guardian, and a crew member, is
+`typeof doc.flight.confirmed_date === "string" && doc.flight.confirmed_date.length > 0`.
+A missing property, `null`, `""`, a boolean, or a number does not
+count. A string of spaces does count. The value is not trimmed.
 
-Seat is `flight.seat` on the person, emitted as `""` when missing. A
-seat counts when the trimmed value is non-empty.
+Seated is that same test on `doc.flight.seat`.
+
+Mail received is veterans only: `doc.mail_call.received === true`.
+The string `"true"`, `"TRUE"`, `false`, `1`, `""`, `null`, and a
+missing `mail_call` do not count. The legacy writer stores a boolean.
+The form posts `"true"`, and the mapping assigns
+`(f.mc_received === "true")`, then checks
+`doc.mail_call.received === true`
+([docs/Previous_App/Veteran_Data_Update_Create_Mapping.js](../docs/Previous_App/Veteran_Data_Update_Create_Mapping.js)).
+The sample veteran document stores `true`. A new `mail_call` starts as
+`""`. `schemas/Veteran.yaml` types the field as a string and calls it a
+date. The writer and the sample store a boolean, so the dashboard
+follows that stored value. The string `"true"` does not count. Flight
+detail's `parseBoolean` accepts that string. The dashboard does not
+use it.
+
+Training complete is guardians and crew only:
+`doc.flight.training_complete === true`. The same exclusions apply,
+including the string `"true"`. The guardian writer assigns
+`(f.flight_training_complete === "true")` and checks `=== true`. The
+sample guardian document and `schemas/Guardian.yaml` store a boolean.
+A crew member's flag counts under crew. A veteran's
+`training_complete` is ignored. A guardian's `mail_call.received` is
+ignored.
 
 `Removed` and `Deceased` people whose `flight.id` is still the flight
 name are in `flight_pairings`. The flight page shows them. The
@@ -279,7 +304,7 @@ The pure functions live in `models/dashboard.js` and do not fetch:
 | Export | Role |
 |---|---|
 | `foldWaitlistCounts(rows)` | `waitlist_veterans` rows, with docs, to the veterans object |
-| `summarizeFlight(flight, rows)` | One flight doc plus `flight_pairings` rows |
+| `summarizeFlight(flight, rows)` | One flight doc plus `flight_pairings` rows. Confirmed, seated, mail, and training come from `row.doc` |
 | `DASHBOARD_CACHE_TTL_MS` | `60000` |
 | `clearDashboardCache()` | Drops the module cache. Tests call it |
 
@@ -317,7 +342,10 @@ count only goes up.
 with `global.fetch` stubbed. `test/route_permissions.test.js` and
 `test/swagger-specs.test.js` gain the cases below. `info.version`
 stays `2.1.0`. There is no view-file test. The count rules are pinned
-on the documents `waitlist_veterans` already returns.
+on the documents `waitlist_veterans` already returns. Confirmed,
+seated, mail, and training are pinned on `row.doc`. The fixture's
+view value says the opposite, so a count that reads `value.confirmed`,
+`value.seat`, or `value.training_complete` fails.
 
 Manual check before merge, against the dev database: each veteran
 type total matches a count of `waitlist_veterans` documents with that
@@ -346,7 +374,11 @@ that uses this veteran / guardian / crew split.
    guardian. Any other string is crew.
 8. **Seats and `nofly`.** Include `nofly` in the assigned counts.
    `available_seats` subtracts that headcount. Confirmed, seated, mail
-   received, and training complete use the same people.
+   received, and training complete use the same people, read from
+   `row.doc`. Confirmed and seated are a string of non-zero length on
+   `flight.confirmed_date` and `flight.seat`. Spaces count. The string
+   is not trimmed. Mail received and training complete are boolean
+   `true` only. The string `"true"` does not count.
 9. **Removed and Deceased.** Include them when the pairing view does.
 10. **Shape, cache, auth, PII, version.** Fixed object in Section 2.
     60-second per-instance cache. `records:read`. `401` and `403`

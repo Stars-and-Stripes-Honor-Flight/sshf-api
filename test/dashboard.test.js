@@ -9,6 +9,8 @@
  *
  * Waitlist counts come from waitlist_veterans rows with include_docs.
  * The view key is the tier-date string and is not the bucket.
+ * Confirmed, seated, mail, and training are read from row.doc.
+ * The view value in these fixtures says the opposite.
  *
  * The modules are not implemented yet. These tests fail until they are.
  */
@@ -99,33 +101,54 @@ function flightDoc(fields) {
 }
 
 function pairingRow(fields) {
-    const seat = Object.prototype.hasOwnProperty.call(fields, 'seat') ? fields.seat : '';
+    const flight = {
+        id: fields.flightName,
+        status: fields.status || 'Active',
+        nofly: fields.nofly === true
+    };
+    if (Object.prototype.hasOwnProperty.call(fields, 'seat')) {
+        if (fields.seat !== undefined) {
+            flight.seat = fields.seat;
+        }
+    }
+    if (Object.prototype.hasOwnProperty.call(fields, 'confirmedDate')) {
+        if (fields.confirmedDate !== undefined) {
+            flight.confirmed_date = fields.confirmedDate;
+        }
+    } else {
+        flight.confirmed_date = fields.confirmed ? '2026-01-02' : '';
+    }
+    if (Object.prototype.hasOwnProperty.call(fields, 'trainingRaw')) {
+        if (fields.trainingRaw !== undefined) {
+            flight.training_complete = fields.trainingRaw;
+        }
+    } else if (Object.prototype.hasOwnProperty.call(fields, 'trainingComplete')) {
+        flight.training_complete = fields.trainingComplete === true;
+    }
     const doc = {
         _id: fields.id,
         type: fields.type,
         name: { first: PERSON_TOKEN, last: 'Example' },
-        flight: {
-            id: fields.flightName,
-            status: fields.status || 'Active',
-            seat,
-            nofly: fields.nofly === true,
-            training_complete: Object.prototype.hasOwnProperty.call(fields, 'trainingRaw')
-                ? fields.trainingRaw
-                : fields.trainingComplete === true,
-            confirmed_date: fields.confirmed ? '2026-01-02' : ''
-        },
-        mail_call: {
-            received: Object.prototype.hasOwnProperty.call(fields, 'mailRaw')
-                ? fields.mailRaw
-                : fields.mailReceived === true
-        }
+        flight
     };
+    if (Object.prototype.hasOwnProperty.call(fields, 'mailRaw')) {
+        if (fields.mailRaw !== undefined) {
+            doc.mail_call = { received: fields.mailRaw };
+        }
+    } else if (fields.mailReceived === true) {
+        doc.mail_call = { received: true };
+    } else if (fields.mailReceived === false) {
+        doc.mail_call = { received: false };
+    }
     if (fields.type === 'Guardian') {
         doc.crew = {
             crew_position: fields.crewPosition || '',
             comms_username: fields.crewPosition ? 'crew-user' : ''
         };
     }
+    const confirmedOnDoc = typeof flight.confirmed_date === 'string' && flight.confirmed_date.length > 0;
+    const seatedOnDoc = typeof flight.seat === 'string' && flight.seat.length > 0;
+    const trainedOnDoc = flight.training_complete === true;
     return {
         id: fields.id,
         key: [fields.flightName, fields.id, fields.type === 'Guardian' ? 1 : 0],
@@ -135,9 +158,10 @@ function pairingRow(fields) {
             name_first: PERSON_TOKEN,
             name_last: 'Example',
             bus: 'Alpha1',
-            seat,
+            seat: seatedOnDoc ? '' : '9Z',
             nofly: fields.nofly ? 'nofly' : '',
-            confirmed: fields.confirmed ? '' : 'unconfirmed',
+            confirmed: confirmedOnDoc ? 'unconfirmed' : '',
+            training_complete: trainedOnDoc ? false : 'true',
             pairing: ''
         },
         doc
@@ -262,7 +286,7 @@ describe('dashboard model', () => {
                 id: 'vet-open',
                 type: 'Veteran',
                 flightName: NEXT_NAME,
-                seat: '   ',
+                seat: '',
                 mailReceived: false
             }),
             pairingRow({
@@ -323,24 +347,85 @@ describe('dashboard model', () => {
         expect(summary.available_seats).to.equal(7);
     });
 
-    it('counts mail received and training complete only for boolean true or the string true', () => {
+    it('counts confirmed and seated only for a non-empty string on the document', () => {
         const { summarizeFlight } = model();
-        const flight = flightDoc({ id: FLIGHT_NEXT, name: NEXT_NAME, flightDate: '2026-11-07', capacity: 8 });
+        const flight = flightDoc({ id: FLIGHT_NEXT, name: NEXT_NAME, flightDate: '2026-11-07', capacity: 20 });
         const summary = summarizeFlight(flight, [
-            pairingRow({ id: 'vet-text', type: 'Veteran', flightName: NEXT_NAME, mailRaw: 'TRUE' }),
-            pairingRow({ id: 'vet-other', type: 'Veteran', flightName: NEXT_NAME, mailRaw: 'yes' }),
-            pairingRow({ id: 'guard-text', type: 'Guardian', flightName: NEXT_NAME, trainingRaw: 'true' }),
+            pairingRow({ id: 'vet-missing', type: 'Veteran', flightName: NEXT_NAME, confirmedDate: undefined, seat: undefined }),
+            pairingRow({ id: 'vet-bool', type: 'Veteran', flightName: NEXT_NAME, confirmedDate: true, seat: true }),
+            pairingRow({ id: 'vet-set', type: 'Veteran', flightName: NEXT_NAME, confirmedDate: '2026-03-01', seat: '14A' }),
+            pairingRow({ id: 'guard-null', type: 'Guardian', flightName: NEXT_NAME, confirmedDate: null, seat: null }),
+            pairingRow({ id: 'guard-spaces', type: 'Guardian', flightName: NEXT_NAME, confirmedDate: ' ', seat: ' ' }),
+            pairingRow({ id: 'crew-empty', type: 'Guardian', flightName: NEXT_NAME, crewPosition: 'Bus Captain', confirmedDate: '', seat: '' }),
+            pairingRow({ id: 'crew-number', type: 'Guardian', flightName: NEXT_NAME, crewPosition: 'Tour Lead', confirmedDate: 20260102, seat: 14 }),
+            pairingRow({ id: 'crew-set', type: 'Guardian', flightName: NEXT_NAME, crewPosition: 'Medical Team', confirmedDate: '2020-01-01', seat: '1A' })
+        ]);
+        expect(summary.veterans.confirmed).to.equal(1);
+        expect(summary.veterans.seated).to.equal(1);
+        expect(summary.guardians.confirmed).to.equal(1);
+        expect(summary.guardians.seated).to.equal(1);
+        expect(summary.crew.confirmed).to.equal(1);
+        expect(summary.crew.seated).to.equal(1);
+        for (const row of [
+            summary.veterans,
+            summary.guardians,
+            summary.crew
+        ]) {
+            expect(row.confirmed).to.be.at.most(row.assigned);
+            expect(row.seated).to.be.at.most(row.assigned);
+        }
+    });
+
+    it('counts mail received and training complete only for boolean true', () => {
+        const { summarizeFlight } = model();
+        const flight = flightDoc({ id: FLIGHT_NEXT, name: NEXT_NAME, flightDate: '2026-11-07', capacity: 20 });
+        const missingMail = pairingRow({ id: 'vet-missing', type: 'Veteran', flightName: NEXT_NAME });
+        delete missingMail.doc.mail_call;
+        const summary = summarizeFlight(flight, [
+            pairingRow({ id: 'vet-true', type: 'Veteran', flightName: NEXT_NAME, mailRaw: true }),
+            pairingRow({ id: 'vet-string', type: 'Veteran', flightName: NEXT_NAME, mailRaw: 'true' }),
+            pairingRow({ id: 'vet-upper', type: 'Veteran', flightName: NEXT_NAME, mailRaw: 'TRUE' }),
+            pairingRow({ id: 'vet-false', type: 'Veteran', flightName: NEXT_NAME, mailRaw: false }),
+            pairingRow({ id: 'vet-one', type: 'Veteran', flightName: NEXT_NAME, mailRaw: 1 }),
+            pairingRow({ id: 'vet-blank', type: 'Veteran', flightName: NEXT_NAME, mailRaw: '' }),
+            pairingRow({ id: 'vet-null', type: 'Veteran', flightName: NEXT_NAME, mailRaw: null }),
+            missingMail,
+            pairingRow({ id: 'guard-true', type: 'Guardian', flightName: NEXT_NAME, trainingRaw: true }),
+            pairingRow({ id: 'guard-string', type: 'Guardian', flightName: NEXT_NAME, trainingRaw: 'true' }),
+            pairingRow({ id: 'guard-false', type: 'Guardian', flightName: NEXT_NAME, trainingRaw: false }),
+            pairingRow({ id: 'guard-null', type: 'Guardian', flightName: NEXT_NAME, trainingRaw: null }),
+            pairingRow({ id: 'guard-missing', type: 'Guardian', flightName: NEXT_NAME, trainingRaw: undefined }),
             pairingRow({
-                id: 'crew-other',
+                id: 'crew-true',
+                type: 'Guardian',
+                flightName: NEXT_NAME,
+                crewPosition: 'Medical Team',
+                trainingRaw: true
+            }),
+            pairingRow({
+                id: 'crew-string',
                 type: 'Guardian',
                 flightName: NEXT_NAME,
                 crewPosition: 'PR',
-                trainingRaw: 'yes'
+                trainingRaw: 'true'
+            }),
+            pairingRow({
+                id: 'crew-false',
+                type: 'Guardian',
+                flightName: NEXT_NAME,
+                crewPosition: 'Tour Lead',
+                trainingRaw: false
             })
         ]);
         expect(summary.veterans.mail_received).to.equal(1);
+        expect(summary.veterans.assigned).to.equal(8);
         expect(summary.guardians.training_complete).to.equal(1);
-        expect(summary.crew.training_complete).to.equal(0);
+        expect(summary.guardians.assigned).to.equal(5);
+        expect(summary.crew.training_complete).to.equal(1);
+        expect(summary.crew.assigned).to.equal(3);
+        expect(summary.veterans).to.not.have.property('training_complete');
+        expect(summary.guardians).to.not.have.property('mail_received');
+        expect(summary.crew).to.not.have.property('mail_received');
     });
 });
 
