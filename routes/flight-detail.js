@@ -18,6 +18,8 @@ const dbBase = `${dbUrl}/${dbName}`;
  *         - Bus counts (None, Alpha1-5, Bravo1-5)
  *         - Tour counts (Alpha, Bravo, None)
  *         - Flight counts (excludes nofly entries)
+ *         - byType: the same bus, tour, and flight keys with Veteran, Guardian,
+ *           Crew, and Other counts per key (each group sums to the matching total)
  *       - List of veteran-guardian pairs with seat/bus assignments
  *       - Per-person call-center fields such as fm_number and assigned_to when present
  *       - Per-person form fields used by gt-checkin, medical, and other flight forms
