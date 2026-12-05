@@ -467,8 +467,12 @@ async function searchUnpaired(searchRequest, req) {
  *         name: limit
  *         schema:
  *           type: integer
+ *           minimum: 1
+ *           maximum: 100
  *           default: 25
- *         description: Maximum number of results to return
+ *         description: |
+ *           Maximum number of results to return. Values above 100 are clamped to 100.
+ *           Missing, non-numeric, or values below 1 use the default of 25.
  *     responses:
  *       200:
  *         description: Search completed successfully

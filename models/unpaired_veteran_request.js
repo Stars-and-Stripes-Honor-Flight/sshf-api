@@ -1,4 +1,8 @@
+import { parseViewLimit } from '../utils/view_limit.js';
+
 export class UnpairedVeteranRequest {
+    static DEFAULT_LIMIT = 25;
+
     constructor(data = {}) {
         // Set defaults
         this.paired = data.paired === true || data.paired === 'true';
@@ -10,7 +14,7 @@ export class UnpairedVeteranRequest {
         // /search name views emit name.last.replace(/['\. ]/g, '') with case unchanged.
         // That helper is a different contract and would miss stored names such as "Le Roy".
         this.lastnameKey = String(this.lastname).toUpperCase();
-        this.limit = data.limit !== undefined && data.limit !== null ? data.limit : 25;
+        this.limit = parseViewLimit(data.limit, UnpairedVeteranRequest.DEFAULT_LIMIT);
     }
 
     getViewName() {
@@ -23,10 +27,7 @@ export class UnpairedVeteranRequest {
     // Convert to query parameters for CouchDB
     toQueryParams() {
         const params = new URLSearchParams();
-        
-        if (this.limit) {
-            params.append('limit', this.limit);
-        }
+        params.append('limit', this.limit);
 
         // View key format: [status, lastname.toUpperCase()], spaces and punctuation kept.
         const startKey = JSON.stringify([this.status, this.lastnameKey]);
