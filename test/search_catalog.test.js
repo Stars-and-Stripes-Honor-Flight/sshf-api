@@ -514,7 +514,11 @@ describe('search catalog', () => {
                 guardianModule.GUARDIAN_MEDICAL_LEVELS
             );
 
-            expectShared('flight.bus', veteranModule.FLIGHT_BUSES);
+            const bus = fieldByPath(result, 'flight.bus');
+            expect(bus.type).to.equal('enum');
+            expect(bus.options.map((option) => option.value)).to.deep.equal([...veteranModule.FLIGHT_BUSES]);
+            expect(bus.optionsByRecordType).to.equal(null);
+
             expectShared('apparel.jacket_size', veteranModule.APPAREL_JACKET_SIZES);
             expectShared('apparel.shirt_size', veteranModule.APPAREL_SHIRT_SIZES);
             expectShared('apparel.item', veteranModule.APPAREL_ITEMS);
@@ -559,7 +563,8 @@ describe('search catalog', () => {
 
             const shirt = fieldByPath(result, 'shirt.size');
             expect(shirt.type).to.equal('enum');
-            expect(shirt.recordTypes).to.deep.equal(['Guardian']);
+            expect(shirt.recordTypes).to.have.members(['Veteran', 'Guardian']);
+            expect(shirt.recordTypes).to.have.length(2);
             expect(shirt.optionsByRecordType).to.equal(null);
             expect(shirt.options.map((option) => option.value)).to.deep.equal(
                 [...guardianModule.GUARDIAN_SHIRT_SIZES]
