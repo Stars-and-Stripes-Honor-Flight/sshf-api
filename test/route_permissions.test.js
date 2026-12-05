@@ -102,7 +102,10 @@ function readWouldAllow(route) {
     if (route.method === 'GET' && !isReviewRoute(route)) {
         return true;
     }
-    return route.method === 'POST' && route.path === '/query';
+    // POST /search/structured is records:read, same as POST /query (#172).
+    return route.method === 'POST' && (
+        route.path === '/query' || route.path === '/search/structured'
+    );
 }
 
 function isRecordWrite(route) {
@@ -201,7 +204,8 @@ describe('Phase 3 route permissions', () => {
                     }
                 });
                 const dataRoutes = mounted.filter((route) => route.key !== 'GET /openapi.json');
-                expect(dataRoutes).to.have.length(68);
+                // #172 adds GET /search/catalog and POST /search/structured.
+                expect(dataRoutes).to.have.length(70);
                 for (const route of dataRoutes) {
                     expect(['authenticate', 'authenticateIntake'], route.key).to.include(route.name);
                 }
@@ -609,6 +613,102 @@ describe('Phase 3 route permissions', () => {
             expect(res.body).to.deep.equal({ message: 'Unauthorized: No Bearer token provided' });
             expect(global.fetch.called).to.equal(false);
             expect(route.stack[0].handle.name).to.equal('authenticate');
+        });
+    });
+
+    describe('structured search', () => {
+        const originalDevOverride = process.env.AUTHZ_DEV_OVERRIDE_ROLES;
+        const keys = ['GET /search/catalog', 'POST /search/structured'];
+
+        beforeEach(() => {
+            delete process.env.K_SERVICE;
+            delete process.env.AUTHZ_DEV_OVERRIDE_ROLES;
+            Object.assign(process.env, ROLE_ENV);
+        });
+
+        afterEach(() => {
+            if (originalDevOverride === undefined) {
+                delete process.env.AUTHZ_DEV_OVERRIDE_ROLES;
+            } else {
+                process.env.AUTHZ_DEV_OVERRIDE_ROLES = originalDevOverride;
+            }
+        });
+
+        it('requires records:read for GET /search/catalog and POST /search/structured', () => {
+            expect(ROUTE_PERMISSIONS['GET /search/catalog']).to.deep.equal(['records:read']);
+            expect(ROUTE_PERMISSIONS['POST /search/structured']).to.deep.equal(['records:read']);
+        });
+
+        it('lets READ pass and rejects REVIEW-only and a user with no role', () => {
+            for (const key of keys) {
+                const route = listRoutes().find((item) => item.key === key);
+                expect(route, `${key} is mounted`).to.exist;
+
+                const allowed = invokeGate(route, userFor(['READ']));
+                expect(allowed.nextCalled, key).to.equal(true);
+                expect(allowed.res.statusCode, key).to.equal(null);
+
+                const review = invokeGate(route, userFor(['REVIEW']));
+                expect(review.nextCalled, key).to.equal(false);
+                expect(review.res.statusCode, key).to.equal(403);
+                expect(review.res.body, key).to.deep.equal({
+                    message: 'Forbidden: requires permission records:read',
+                    requiredPermission: 'records:read'
+                });
+
+                const none = invokeGate(route, {
+                    authorizationRoles: [],
+                    permissions: []
+                });
+                expect(none.nextCalled, key).to.equal(false);
+                expect(none.res.statusCode, key).to.equal(403);
+                expect(none.res.body, key).to.deep.equal({
+                    message: 'Forbidden: Account not permitted'
+                });
+            }
+        });
+
+        it('mounts the catalog without a database session and structured search with dbSession', () => {
+            const catalog = listRoutes().find((item) => item.key === 'GET /search/catalog');
+            const structured = listRoutes().find((item) => item.key === 'POST /search/structured');
+            expect(catalog, 'GET /search/catalog is mounted').to.exist;
+            expect(structured, 'POST /search/structured is mounted').to.exist;
+
+            expect(catalog.stack.map((layer) => layer.handle.name)).to.deep.equal([
+                'authenticate',
+                'requirePermission',
+                'getSearchCatalog'
+            ]);
+            expect(catalog.stack.some((layer) => layer.handle === dbSession)).to.equal(false);
+            expect(catalog.stack[1].handle.requiredPermissions).to.deep.equal(['records:read']);
+
+            expect(structured.stack.map((layer) => layer.handle.name)).to.deep.equal([
+                'authenticate',
+                'requirePermission',
+                'session',
+                'postStructuredSearch'
+            ]);
+            expect(structured.stack[2].handle).to.equal(dbSession);
+            expect(structured.stack[2].handle.name).to.equal('session');
+            expect(structured.stack[1].handle.requiredPermissions).to.deep.equal(['records:read']);
+        });
+
+        it('returns 401 from authenticate before either handler runs', async () => {
+            global.fetch = sinon.stub();
+            for (const key of keys) {
+                const route = listRoutes().find((item) => item.key === key);
+                expect(route, `${key} is mounted`).to.exist;
+                const res = createRes();
+                let nextCalled = false;
+                await route.stack[0].handle({ headers: {} }, res, () => {
+                    nextCalled = true;
+                });
+                expect(nextCalled, key).to.equal(false);
+                expect(res.statusCode, key).to.equal(401);
+                expect(res.body, key).to.deep.equal({ message: 'Unauthorized: No Bearer token provided' });
+                expect(route.stack[0].handle.name, key).to.equal('authenticate');
+            }
+            expect(global.fetch.called).to.equal(false);
         });
     });
 });

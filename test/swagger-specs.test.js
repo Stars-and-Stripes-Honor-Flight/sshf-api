@@ -576,4 +576,56 @@ describe('OpenAPI spec generation', () => {
         expect(flight.properties.veterans.properties).to.not.have.property('training_complete');
         expect(flight.properties.guardians.properties).to.not.have.property('mail_received');
     });
+
+    it('documents structured search under 2.1.0 with records:read and the three schemas', () => {
+        expect(specs.info.version).to.equal('2.1.0');
+
+        function schemaNamed(name) {
+            const schema = specs.components?.schemas?.[name];
+            expect(schema, `missing schema ${name}`).to.be.an('object');
+            expect(schema.type, name).to.equal('object');
+            return schema;
+        }
+
+        function deref(schema) {
+            if (schema && typeof schema.$ref === 'string') {
+                const name = schema.$ref.replace('#/components/schemas/', '');
+                return specs.components.schemas[name];
+            }
+            return schema;
+        }
+
+        const catalog = specs.paths['/search/catalog']?.get;
+        expect(catalog, 'missing GET /search/catalog').to.be.an('object');
+        expect(catalog['x-required-permission']).to.equal('records:read');
+        expect(catalog.security).to.deep.equal([{ GoogleAuth: [] }]);
+        expect(catalog.responses).to.include.all.keys('200', '401', '403', '503');
+        expect(catalog.responses['200'].content['application/json'].schema.$ref)
+            .to.equal('#/components/schemas/SearchCatalog');
+
+        const structured = specs.paths['/search/structured']?.post;
+        expect(structured, 'missing POST /search/structured').to.be.an('object');
+        expect(structured['x-required-permission']).to.equal('records:read');
+        expect(structured.security).to.deep.equal([{ GoogleAuth: [] }]);
+        expect(structured.responses).to.include.all.keys('200', '400', '401', '403', '500', '503');
+        expect(structured.requestBody.content['application/json'].schema.$ref)
+            .to.equal('#/components/schemas/StructuredSearchRequest');
+        expect(structured.responses['200'].content['application/json'].schema.$ref)
+            .to.equal('#/components/schemas/StructuredSearchResults');
+
+        const catalogSchema = schemaNamed('SearchCatalog');
+        expect(catalogSchema.required).to.include.members(['version', 'operatorsByType', 'fields']);
+
+        const requestSchema = schemaNamed('StructuredSearchRequest');
+        expect(requestSchema.properties).to.include.keys('types', 'text', 'conditions', 'limit', 'bookmark');
+        expect(requestSchema.properties).to.not.have.property('selector');
+        expect(requestSchema.properties).to.not.have.property('skip');
+        expect(requestSchema.properties).to.not.have.property('update');
+
+        const resultsSchema = schemaNamed('StructuredSearchResults');
+        expect(resultsSchema.required).to.include.members(['rows', 'bookmark', 'selector', 'catalogVersion']);
+        const rowSchema = deref(deref(resultsSchema.properties?.rows)?.items);
+        expect(rowSchema, 'structured search row schema').to.be.an('object');
+        expect(rowSchema.properties || {}).to.not.have.property('href');
+    });
 });

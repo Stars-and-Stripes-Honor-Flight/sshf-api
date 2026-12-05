@@ -15,6 +15,33 @@ export const VET_TYPES = [
     'Other'
 ];
 
+export const VETERAN_FLIGHT_STATUSES = Object.freeze([
+    'Active', 'Flown', 'Deceased', 'Removed', 'Future-Spring', 'Future-Fall', 'Future-PostRestriction'
+]);
+export const FLIGHT_BUSES = Object.freeze([
+    'None', 'Alpha1', 'Alpha2', 'Alpha3', 'Alpha4', 'Alpha5',
+    'Bravo1', 'Bravo2', 'Bravo3', 'Bravo4', 'Bravo5'
+]);
+export const APPAREL_JACKET_SIZES = Object.freeze(['None', 'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL']);
+export const APPAREL_SHIRT_SIZES = Object.freeze([
+    'None', 'WXS', 'WS', 'WM', 'WL', 'WXL', 'W2XL', 'W3XL', 'W4XL', 'W5XL',
+    'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL'
+]);
+export const VETERAN_APPAREL_DELIVERIES = Object.freeze(['None', 'Mailed', 'Pickup', 'Delivered']);
+export const APPAREL_ITEMS = Object.freeze(['None', 'Jacket', 'Polo', 'Both']);
+export const VETERAN_MEDICAL_LEVELS = Object.freeze(['1', '2', '3', '3.5', '4']);
+export const FOOD_RESTRICTIONS = Object.freeze(['None', 'Gluten Free', 'Vegetarian', 'Vegan']);
+export const ROOM_TYPES = Object.freeze(['None', 'Double', 'Single']);
+export const SERVICE_BRANCHES = Object.freeze(['Unknown', 'Army', 'Air Force', 'Navy', 'Marines', 'Coast Guard']);
+export const MEDIA_PERMISSIONS = Object.freeze(['Yes', 'No', 'Unknown']);
+export const HOW_HEARD_ABOUT = Object.freeze([
+    'Unknown', 'VA or vet org', 'radio segment', 'tv interview or segment',
+    'school or community event', 'an SSHF event or fundraiser',
+    'newspaper or magazine ad or story', 'social media', 'family or friend',
+    'airport signage or experience', 'Kwik Trip Pump ad', 'other'
+]);
+export const GENDERS = Object.freeze(['M', 'F']);
+
 export class Veteran {
     constructor(data = {}) {
         data = trimStringValues(data);
@@ -271,29 +298,29 @@ export class Veteran {
         }
 
         // Media permissions validation
-        if (this.media_interview_ok && !['Yes', 'No', 'Unknown'].includes(this.media_interview_ok)) {
+        if (this.media_interview_ok && !MEDIA_PERMISSIONS.includes(this.media_interview_ok)) {
             errors.push('Media interview permission must be Yes, No, or Unknown');
         }
-        if (this.media_newspaper_ok && !['Yes', 'No', 'Unknown'].includes(this.media_newspaper_ok)) {
+        if (this.media_newspaper_ok && !MEDIA_PERMISSIONS.includes(this.media_newspaper_ok)) {
             errors.push('Media newspaper permission must be Yes, No, or Unknown');
         }
 
         // Apparel validations
-        if (this.apparel.jacket_size && !['None', 'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL'].includes(this.apparel.jacket_size)) {
+        if (this.apparel.jacket_size && !APPAREL_JACKET_SIZES.includes(this.apparel.jacket_size)) {
             errors.push('Invalid jacket size');
         }
-        if (this.apparel.shirt_size && !['None', 'WXS', 'WS', 'WM', 'WL', 'WXL', 'W2XL', 'W3XL', 'W4XL', 'W5XL', 'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL'].includes(this.apparel.shirt_size)) {
+        if (this.apparel.shirt_size && !APPAREL_SHIRT_SIZES.includes(this.apparel.shirt_size)) {
             errors.push('Invalid shirt size');
         }
-        if (this.apparel.delivery && !['None', 'Mailed', 'Pickup', 'Delivered'].includes(this.apparel.delivery)) {
+        if (this.apparel.delivery && !VETERAN_APPAREL_DELIVERIES.includes(this.apparel.delivery)) {
             errors.push('Invalid delivery method');
         }
 
         // Medical validations (additional)
-        if (this.medical.level && !['1', '2', '3', '3.5', '4'].includes(this.medical.level)) {
+        if (this.medical.level && !VETERAN_MEDICAL_LEVELS.includes(this.medical.level)) {
             errors.push('Medical level must be 1, 2, 3, 3.5, or 4');
         }
-        if (this.medical.alt_level && !['1', '2', '3', '3.5', '4'].includes(this.medical.alt_level)) {
+        if (this.medical.alt_level && !VETERAN_MEDICAL_LEVELS.includes(this.medical.alt_level)) {
             errors.push('Medical level must be 1, 2, 3, 3.5, or 4');
         }
 
@@ -308,23 +335,17 @@ export class Veteran {
                 }
             });
         }
-        const validHowHeardAbout = [
-            'Unknown', 'VA or vet org', 'radio segment', 'tv interview or segment',
-            'school or community event', 'an SSHF event or fundraiser',
-            'newspaper or magazine ad or story', 'social media', 'family or friend',
-            'airport signage or experience', 'Kwik Trip Pump ad', 'other'
-        ];
-        if (this.call.how_heard_about && !validHowHeardAbout.includes(this.call.how_heard_about)) {
+        if (this.call.how_heard_about && !HOW_HEARD_ABOUT.includes(this.call.how_heard_about)) {
             errors.push('Invalid how heard about value');
         }
 
         // Gender validation
-        if (this.gender && !['M', 'F'].includes(this.gender)) {
+        if (this.gender && !GENDERS.includes(this.gender)) {
             errors.push('Gender must be M or F');
         }
 
         // Service branch validation
-        if (this.service.branch && !['Unknown', 'Army', 'Air Force', 'Navy', 'Marines', 'Coast Guard'].includes(this.service.branch)) {
+        if (this.service.branch && !SERVICE_BRANCHES.includes(this.service.branch)) {
             errors.push('Invalid service branch');
         }
 
@@ -334,22 +355,22 @@ export class Veteran {
         }
 
         // Medical food restriction validation
-        if (this.medical.food_restriction && !['None', 'Gluten Free', 'Vegetarian', 'Vegan'].includes(this.medical.food_restriction)) {
+        if (this.medical.food_restriction && !FOOD_RESTRICTIONS.includes(this.medical.food_restriction)) {
             errors.push('Invalid food restriction');
         }
 
         // Flight status validation
-        if (this.flight.status && !['Active', 'Flown', 'Deceased', 'Removed', 'Future-Spring', 'Future-Fall', 'Future-PostRestriction'].includes(this.flight.status)) {
+        if (this.flight.status && !VETERAN_FLIGHT_STATUSES.includes(this.flight.status)) {
             errors.push('Invalid flight status');
         }
 
         // Flight bus validation
-        if (this.flight.bus && !['None', 'Alpha1', 'Alpha2', 'Alpha3', 'Alpha4', 'Alpha5', 'Bravo1', 'Bravo2', 'Bravo3', 'Bravo4', 'Bravo5'].includes(this.flight.bus)) {
+        if (this.flight.bus && !FLIGHT_BUSES.includes(this.flight.bus)) {
             errors.push('Invalid bus assignment');
         }
 
         // Apparel item validation
-        if (this.apparel.item && !['None', 'Jacket', 'Polo', 'Both'].includes(this.apparel.item)) {
+        if (this.apparel.item && !APPAREL_ITEMS.includes(this.apparel.item)) {
             errors.push('Invalid apparel item');
         }
 
@@ -359,7 +380,7 @@ export class Veteran {
         }
 
         // Accommodations room type validation
-        if (this.accommodations?.room_type && !['None', 'Double', 'Single'].includes(this.accommodations.room_type)) {
+        if (this.accommodations?.room_type && !ROOM_TYPES.includes(this.accommodations.room_type)) {
             errors.push('Invalid room type');
         }
 
