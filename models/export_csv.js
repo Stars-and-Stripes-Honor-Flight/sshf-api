@@ -1,7 +1,20 @@
 /**
  * CSV export formatters (issue #166). Output matches the former CouchDB list functions
- * byte-for-byte; parity is enforced in test/export_csv.test.js.
+ * byte-for-byte, except that every quoted cell doubles embedded quotes and a cell that
+ * starts with a spreadsheet formula character gets a leading single quote. Parity is
+ * enforced in test/export_csv.test.js.
  */
+
+// Includes the full-width forms, which some spreadsheet locales also read as formula starts.
+const FORMULA_START = /^[=+\-@\t\r\uFF1D\uFF0B\uFF0D\uFF20]/;
+
+function csvTextCell(value) {
+    let text = String(value).trim();
+    if (FORMULA_START.test(text)) {
+        text = `'${text}`;
+    }
+    return `"${text.replace(/"/g, '""')}"`;
+}
 
 function formatBus(bus) {
     return String(bus).replace('Alpha', 'Alpha ').replace('Bravo', 'Bravo ');
@@ -23,10 +36,10 @@ function appendCsvRow(result, parts) {
     for (const key in result) {
         const value = result[key];
         if (value) {
-            if (value.length > 0) {
-                parts.push('"', value.toString().trim(), '"');
-            } else if (!Number.isNaN(value)) {
-                parts.push(value.toString().trim());
+            if (typeof value === 'number' || typeof value === 'boolean') {
+                parts.push(value.toString());
+            } else if (value.length === undefined || value.length > 0) {
+                parts.push(csvTextCell(value));
             }
         }
         parts.push(',');

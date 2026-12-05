@@ -96,6 +96,8 @@ async function viewCsvExport(req, res, options) {
  *     description: |
  *       Returns a flight roster CSV for the selected flight and optional role filter.
  *       The response is served as a downloadable CSV attachment.
+ *       Text cells are quoted with embedded quotes doubled, and a cell that starts with
+ *       =, +, -, or @ is prefixed with a single quote so spreadsheets keep it as text.
  *     tags: [Exports]
  *     security:
  *       - GoogleAuth: []
@@ -175,6 +177,8 @@ export async function exportFlightCsv(req, res) {
  *     summary: Export call center follow-up list as CSV
  *     description: |
  *       Returns a call center follow-up CSV for the selected flight.
+ *       Text cells are quoted with embedded quotes doubled, and a cell that starts with
+ *       =, +, -, or @ is prefixed with a single quote so spreadsheets keep it as text.
  *     tags: [Exports]
  *     security:
  *       - GoogleAuth: []
@@ -240,6 +244,8 @@ export async function exportCallCenterFollowUpCsv(req, res) {
  *     summary: Export tour lead data as CSV
  *     description: |
  *       Returns a tour lead CSV for the selected flight.
+ *       Text cells are quoted with embedded quotes doubled, and a cell that starts with
+ *       =, +, -, or @ is prefixed with a single quote so spreadsheets keep it as text.
  *     tags: [Exports]
  *     security:
  *       - GoogleAuth: []
