@@ -1,3 +1,5 @@
+import { parsePageLimit } from './page_limit.js';
+
 // Valid activity types
 const VALID_TYPES = ['modified', 'added', 'call', 'flight', 'pairing'];
 
@@ -11,6 +13,8 @@ const VIEW_MAP = {
 };
 
 export class RecentActivityRequest {
+    static DEFAULT_LIMIT = 20;
+
     constructor(data = {}) {
         // Type is required - one of: modified, added, call, flight, pairing
         this.type = data.type || '';
@@ -19,13 +23,10 @@ export class RecentActivityRequest {
         this.offset = data.offset !== undefined && data.offset !== null 
             ? parseInt(data.offset, 10) 
             : 0;
-        this.limit = data.limit !== undefined && data.limit !== null 
-            ? parseInt(data.limit, 10) 
-            : 20;
+        this.limit = parsePageLimit(data.limit, RecentActivityRequest.DEFAULT_LIMIT);
         
         // Ensure non-negative values
         if (this.offset < 0) this.offset = 0;
-        if (this.limit < 1) this.limit = 20;
     }
 
     /**

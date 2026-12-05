@@ -43,8 +43,10 @@ const dbName = process.env.DB_NAME;
  *         name: limit
  *         schema:
  *           type: integer
+ *           minimum: 1
+ *           maximum: 100
  *           default: 20
- *         description: Maximum number of results to return
+ *         description: Maximum number of results to return. Values above 100 are clamped to 100. Non-numeric or values below 1 use the default.
  *     responses:
  *       200:
  *         description: Recent activity entries retrieved successfully
