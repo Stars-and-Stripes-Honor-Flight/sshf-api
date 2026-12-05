@@ -129,10 +129,17 @@ function valueAt(root, path) {
 function setPath(root, path, value) {
     const parts = path.split('.');
     let cursor = root;
-    for (let index = 0; index < parts.length - 1; index += 1) {
-        cursor = cursor[parts[index]];
+    for (let index = 0; index < parts.length; index += 1) {
+        const key = parts[index];
+        if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+            throw new Error(`Refusing prototype path ${path}`);
+        }
+        if (index === parts.length - 1) {
+            cursor[key] = value;
+            return;
+        }
+        cursor = cursor[key];
     }
-    cursor[parts[parts.length - 1]] = value;
 }
 
 function canonicalJson(value) {
