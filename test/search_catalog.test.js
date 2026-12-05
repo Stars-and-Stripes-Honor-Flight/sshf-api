@@ -478,11 +478,13 @@ describe('search catalog', () => {
             const result = catalog();
             const { veteranModule, guardianModule } = await loadModels();
 
-            function expectShared(path, values) {
+            function expectShared(path, values, options = {}) {
                 const field = fieldByPath(result, path);
                 expect(field.type, path).to.equal('enum');
                 expect(field.options.map((option) => option.value), path).to.deep.equal([...values]);
-                expect(field.options.map((option) => option.label), path).to.deep.equal([...values]);
+                if (!options.skipLabelCheck) {
+                    expect(field.options.map((option) => option.label), path).to.deep.equal([...values]);
+                }
                 expect(field.optionsByRecordType, path).to.equal(null);
             }
 
@@ -514,10 +516,7 @@ describe('search catalog', () => {
                 guardianModule.GUARDIAN_MEDICAL_LEVELS
             );
 
-            const bus = fieldByPath(result, 'flight.bus');
-            expect(bus.type).to.equal('enum');
-            expect(bus.options.map((option) => option.value)).to.deep.equal([...veteranModule.FLIGHT_BUSES]);
-            expect(bus.optionsByRecordType).to.equal(null);
+            expectShared('flight.bus', veteranModule.FLIGHT_BUSES, { skipLabelCheck: true });
 
             expectShared('apparel.jacket_size', veteranModule.APPAREL_JACKET_SIZES);
             expectShared('apparel.shirt_size', veteranModule.APPAREL_SHIRT_SIZES);
