@@ -36,6 +36,8 @@ const REVIEW_PERMISSIONS = Object.freeze(['applications:accept', 'applications:r
  */
 export const ROUTE_PERMISSIONS = Object.freeze({
     'GET /search': Object.freeze(['records:read']),
+    'GET /search/catalog': Object.freeze(['records:read']),
+    'POST /search/structured': Object.freeze(['records:read']),
     'POST /query': Object.freeze(['records:read']),
     'GET /docs/:id/revisions': Object.freeze(['records:read']),
     'GET /docs/:id/diff': Object.freeze(['records:read']),

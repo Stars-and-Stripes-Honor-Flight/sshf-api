@@ -1,0 +1,70 @@
+type: object
+required:
+  - version
+  - operatorsByType
+  - fields
+properties:
+  version:
+    type: string
+    description: SHA-256 hash of the catalog payload for drift detection
+  operatorsByType:
+    type: object
+    additionalProperties:
+      type: array
+      items:
+        type: string
+  fields:
+    type: array
+    items:
+      type: object
+      required:
+        - field
+        - label
+        - group
+        - type
+        - recordTypes
+        - operators
+      properties:
+        field:
+          type: string
+        label:
+          type: string
+        group:
+          type: string
+        type:
+          type: string
+          enum: [text, number, date, enum, boolean]
+        recordTypes:
+          type: array
+          items:
+            type: string
+            enum: [Veteran, Guardian]
+        operators:
+          type: array
+          items:
+            type: string
+        long:
+          type: boolean
+        caseSensitive:
+          type: boolean
+        options:
+          type: array
+          items:
+            type: object
+            properties:
+              value:
+                type: string
+              label:
+                type: string
+        optionsByRecordType:
+          type: object
+          nullable: true
+          additionalProperties:
+            type: array
+            items:
+              type: object
+              properties:
+                value:
+                  type: string
+                label:
+                  type: string

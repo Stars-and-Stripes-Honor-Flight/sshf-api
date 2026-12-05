@@ -1,0 +1,32 @@
+type: object
+properties:
+  types:
+    type: array
+    items:
+      type: string
+      enum: [Veteran, Guardian]
+    description: Record types to search (defaults to both)
+  text:
+    type: string
+    description: Free-text tokens (name, email, phone) ANDed together
+  conditions:
+    type: array
+    items:
+      type: object
+      required:
+        - field
+        - op
+      properties:
+        field:
+          type: string
+        op:
+          type: string
+        value: {}
+  limit:
+    type: integer
+    minimum: 1
+    maximum: 100
+    default: 25
+  bookmark:
+    type: string
+    description: Pagination bookmark from a previous structured search response
