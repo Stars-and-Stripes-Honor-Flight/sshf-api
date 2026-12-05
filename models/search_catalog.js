@@ -260,11 +260,9 @@ function inferType(path, veteranDoc, guardianDoc) {
     if (path === 'flight.id') {
         return { type: 'text', caseSensitive: true };
     }
-    if (path === 'birth_date' || path === 'metadata.created_at' || path === 'metadata.updated_at') {
+    if (path === 'birth_date' || path === 'app_date'
+        || path === 'metadata.created_at' || path === 'metadata.updated_at') {
         return { type: 'date' };
-    }
-    if (path === 'app_date') {
-        return { type: 'text' };
     }
 
     const samples = [valueAt(veteranDoc, path), valueAt(guardianDoc, path)];
