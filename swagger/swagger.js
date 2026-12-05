@@ -150,7 +150,10 @@ const definition = {
       'FutureStatusActivateRequest',
       'ReportCatalog',
       'ReportResult',
-      'Dashboard'
+      'Dashboard',
+      'SearchCatalog',
+      'StructuredSearchRequest',
+      'StructuredSearchResults'
     )
   },
   security: [

@@ -26,6 +26,7 @@ import { isDirectRun } from './utils/direct_run.js';
 // Import route handlers
 import { getUserPermissions } from './routes/user.js';
 import { getSearch } from './routes/search.js';
+import { getSearchCatalog, postStructuredSearch } from './routes/search-structured.js';
 import { postQuery } from './routes/query.js';
 import { createDocument, retrieveDocument, updateDocument, deleteDocument, listDocumentRevisions, diffDocument } from './routes/docs.js';
 import {
@@ -186,7 +187,9 @@ function requireRoutePermission(method, path) {
 // Route definitions
 app.get('/user/permissions', authenticate, getUserPermissions);
 app.get("/search", authenticate, requireRoutePermission('GET', '/search'), dbSession, getSearch);
+app.get('/search/catalog', authenticate, requireRoutePermission('GET', '/search/catalog'), getSearchCatalog);
 app.use(express.json()); // for parsing application/json
+app.post('/search/structured', authenticate, requireRoutePermission('POST', '/search/structured'), dbSession, postStructuredSearch);
 app.post("/query", authenticate, requireRoutePermission('POST', '/query'), dbSession, postQuery);
 
 // Generic document routes
