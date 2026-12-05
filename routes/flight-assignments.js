@@ -4,6 +4,7 @@ import { Guardian } from '../models/guardian.js';
 import { dbFetch, DatabaseSessionError, stableDatabaseError } from '../utils/db.js';
 import { buildCouchDocumentUrl, buildCouchDocumentUrlOrRespond } from '../utils/document_id.js';
 import { isFlightCompleted } from '../utils/flight_guard.js';
+import { readExactView } from '../utils/exact_view.js';
 
 const dbUrl = process.env.DB_URL;
 const dbName = process.env.DB_NAME;
@@ -176,26 +177,13 @@ export async function getFlightAssignments(req, res) {
         const flightAssignment = FlightAssignment.fromFlightDoc(flightData);
 
         // Query the flight_assignment view to get veterans and guardians assigned to this flight
-        const viewUrl = `${dbUrl}/${dbName}/_design/basic/_view/flight_assignment?` +
-            `startkey=${encodeURIComponent(JSON.stringify([flightData.name]))}` +
-            `&endkey=${encodeURIComponent(JSON.stringify([flightData.name + '\ufff0']))}` +
-            `&descending=false`;
-
-        const viewResponse = await dbFetch(req, viewUrl, {
-            headers: {
-                'Content-Type': 'application/json'
-            }
+        const rows = await readExactView(req, 'flight_assignment', flightData.name, {
+            includeDocs: false,
+            errorMessage: 'Failed to retrieve flight assignments'
         });
 
-        if (!viewResponse.ok) {
-            const viewData = await viewResponse.json();
-            throw new Error(stableDatabaseError('Failed to retrieve flight assignments', viewData, viewResponse.status));
-        }
-
-        const viewData = await viewResponse.json();
-
         // Build pairs from view results
-        flightAssignment.pairs = FlightAssignment.buildPairsFromViewResults(viewData.rows);
+        flightAssignment.pairs = FlightAssignment.buildPairsFromViewResults(rows);
 
         // Sort pairs and calculate counts
         flightAssignment.sortPairs();
