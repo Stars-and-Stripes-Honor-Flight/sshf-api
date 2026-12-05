@@ -87,5 +87,7 @@ jobs:
 
       # If required, use the Cloud Run URL output in later steps
       - name: 'Show output'
+        env:
+          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
         run: |-
-          echo ${{ steps.deploy.outputs.url }}
+          echo "${DEPLOY_URL}"
