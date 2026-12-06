@@ -26,8 +26,6 @@ const EXCLUDED_EXACT = new Set([
 ]);
 
 const SYNTHETIC_FIELDS = Object.freeze([
-    { field: 'guardian.id', recordTypes: ['Veteran'] },
-    { field: 'guardian.name', recordTypes: ['Veteran'] },
     { field: 'veteran.pairings.id', recordTypes: ['Guardian'] },
     { field: 'veteran.pairings.name', recordTypes: ['Guardian'] }
 ]);
@@ -68,8 +66,8 @@ const LABEL_OVERRIDES = Object.freeze({
     'vet_type': 'Veteran type',
     'app_date': 'Application date',
     'birth_date': 'Birth date',
-    'guardian.id': 'Paired guardian/veteran ID',
-    'guardian.name': 'Paired guardian/veteran name',
+    'guardian.id': 'Paired guardian ID',
+    'guardian.name': 'Paired guardian name',
     'veteran.pairings.id': 'Paired veteran ID',
     'veteran.pairings.name': 'Paired veteran name',
     'metadata.created_at': 'Created at',
@@ -212,8 +210,7 @@ function buildEnumConfig(path) {
     const guardianOnly = {
         'crew.crew_position': VALID_CREW_POSITIONS.filter((value) => value !== ''),
         'flight.training': FLIGHT_TRAINING_TYPES,
-        'notes.service': NOTES_SERVICE,
-        'shirt.size': GUARDIAN_SHIRT_SIZES
+        'notes.service': NOTES_SERVICE
     };
     const shared = {
         'flight.bus': { values: FLIGHT_BUSES, labelFn: busOptionLabel },
@@ -223,6 +220,7 @@ function buildEnumConfig(path) {
         'medical.food_restriction': FOOD_RESTRICTIONS,
         'accommodations.room_type': ROOM_TYPES,
         'call.how_heard_about': HOW_HEARD_ABOUT,
+        'shirt.size': GUARDIAN_SHIRT_SIZES,
         gender: GENDERS
     };
 
@@ -255,7 +253,7 @@ function inferType(path, veteranDoc, guardianDoc) {
         return { type: 'text' };
     }
     if (path === 'flight.booksOrdered') {
-        return { type: 'number', recordTypes: ['Guardian'] };
+        return { type: 'number' };
     }
     if (path === 'flight.id') {
         return { type: 'text', caseSensitive: true };
@@ -311,11 +309,36 @@ const BUILT_IN_METADATA = Object.freeze(
     })()
 );
 
+function deepFreeze(value) {
+    if (value === null || typeof value !== 'object') {
+        return value;
+    }
+    if (Array.isArray(value)) {
+        for (const item of value) {
+            deepFreeze(item);
+        }
+    } else {
+        for (const prop of Object.values(value)) {
+            deepFreeze(prop);
+        }
+    }
+    return Object.freeze(value);
+}
+
+let cachedDefaultCatalog = null;
+
 /**
  * @param {{ metadata?: Record<string, object> }} [options]
  * @returns {{ version: string, operatorsByType: typeof OPERATORS_BY_TYPE, fields: object[] }}
  */
 export function buildSearchCatalog(options = {}) {
+    const hasOverrides = Boolean(
+        options && options.metadata && Object.keys(options.metadata).length > 0
+    );
+    if (!hasOverrides && cachedDefaultCatalog) {
+        return cachedDefaultCatalog;
+    }
+
     const metadata = { ...BUILT_IN_METADATA, ...(options.metadata || {}) };
     const veteranDoc = new Veteran().toJSON();
     const guardianDoc = new Guardian().toJSON();
@@ -378,5 +401,9 @@ export function buildSearchCatalog(options = {}) {
         fields
     };
     catalog.version = catalogHash(catalog);
+    if (!hasOverrides) {
+        cachedDefaultCatalog = deepFreeze(catalog);
+        return cachedDefaultCatalog;
+    }
     return catalog;
 }

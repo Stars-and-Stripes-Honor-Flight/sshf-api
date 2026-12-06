@@ -1,5 +1,26 @@
 import { trimStringValues } from '../utils/trim_strings.js';
-import { VETERAN_FLIGHT_STATUSES } from './veteran.js';
+import {
+    VETERAN_FLIGHT_STATUSES,
+    FLIGHT_BUSES,
+    APPAREL_JACKET_SIZES,
+    APPAREL_SHIRT_SIZES,
+    APPAREL_ITEMS,
+    FOOD_RESTRICTIONS,
+    ROOM_TYPES,
+    HOW_HEARD_ABOUT,
+    GENDERS
+} from './veteran.js';
+
+export {
+    FLIGHT_BUSES,
+    APPAREL_JACKET_SIZES,
+    APPAREL_SHIRT_SIZES,
+    APPAREL_ITEMS,
+    FOOD_RESTRICTIONS,
+    ROOM_TYPES,
+    HOW_HEARD_ABOUT,
+    GENDERS
+};
 
 export const VALID_CREW_POSITIONS = Object.freeze([
     '',
@@ -12,27 +33,8 @@ export const VALID_CREW_POSITIONS = Object.freeze([
 ]);
 
 export const GUARDIAN_FLIGHT_STATUSES = Object.freeze([...VETERAN_FLIGHT_STATUSES, 'Copied']);
-export const FLIGHT_BUSES = Object.freeze([
-    'None', 'Alpha1', 'Alpha2', 'Alpha3', 'Alpha4', 'Alpha5',
-    'Bravo1', 'Bravo2', 'Bravo3', 'Bravo4', 'Bravo5'
-]);
-export const APPAREL_JACKET_SIZES = Object.freeze(['None', 'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL']);
-export const APPAREL_SHIRT_SIZES = Object.freeze([
-    'None', 'WXS', 'WS', 'WM', 'WL', 'WXL', 'W2XL', 'W3XL', 'W4XL', 'W5XL',
-    'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL'
-]);
 export const GUARDIAN_APPAREL_DELIVERIES = Object.freeze(['None', 'Mailed', 'Training', 'Home']);
-export const APPAREL_ITEMS = Object.freeze(['None', 'Jacket', 'Polo', 'Both']);
 export const GUARDIAN_MEDICAL_LEVELS = Object.freeze(['A', 'B', 'C', 'D']);
-export const FOOD_RESTRICTIONS = Object.freeze(['None', 'Gluten Free', 'Vegetarian', 'Vegan']);
-export const ROOM_TYPES = Object.freeze(['None', 'Double', 'Single']);
-export const HOW_HEARD_ABOUT = Object.freeze([
-    'Unknown', 'VA or vet org', 'radio segment', 'tv interview or segment',
-    'school or community event', 'an SSHF event or fundraiser',
-    'newspaper or magazine ad or story', 'social media', 'family or friend',
-    'airport signage or experience', 'Kwik Trip Pump ad', 'other'
-]);
-export const GENDERS = Object.freeze(['M', 'F']);
 export const GUARDIAN_SHIRT_SIZES = Object.freeze(['None', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL']);
 export const FLIGHT_TRAINING_TYPES = Object.freeze(['None', 'Main', 'Previous', 'Phone', 'Web', 'Make-up']);
 export const NOTES_SERVICE = Object.freeze(['Y', 'N']);
