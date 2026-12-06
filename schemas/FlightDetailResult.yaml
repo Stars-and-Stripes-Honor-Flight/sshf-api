@@ -21,7 +21,9 @@ FlightDetailResult:
           description: Flight date in YYYY-MM-DD format
     stats:
       type: object
-      description: Statistics for the flight
+      description: |
+        Combined person counts (buses, tours, flight) and the same keys split
+        by category in byType. Each byType value sums to the matching total.
       properties:
         buses:
           type: object
@@ -69,6 +71,74 @@ FlightDetailResult:
               type: integer
             None:
               type: integer
+        byType:
+          type: object
+          description: |
+            Category counts for the same keys as buses, tours, and flight.
+            Every key is present. Each count object always includes Veteran,
+            Guardian, Crew, and Other, using 0 when that category is empty.
+            Those four counts sum to the combined total for that key.
+            Veteran is type Veteran. Guardian is type Guardian whose
+            crew.crew_position is missing or an empty string. Crew is type
+            Guardian whose crew.crew_position is a non-empty string, including
+            a legacy value outside the crew-position list. Whitespace is not
+            trimmed. Other is any other type. A person id counts once within
+            a bus, and the first row supplies the category. The same id on
+            two buses counts on each bus. flight omits nofly people; buses
+            and tours still include them. Guardian crew comes from the person
+            document (flight_pairings is loaded with include_docs). The view
+            value does not emit crew.
+          properties:
+            buses:
+              type: object
+              description: Category counts per bus. Keys match stats.buses.
+              properties:
+                None:
+                  $ref: '#/components/schemas/FlightDetailTypeCounts'
+                Alpha1:
+                  $ref: '#/components/schemas/FlightDetailTypeCounts'
+                Alpha2:
+                  $ref: '#/components/schemas/FlightDetailTypeCounts'
+                Alpha3:
+                  $ref: '#/components/schemas/FlightDetailTypeCounts'
+                Alpha4:
+                  $ref: '#/components/schemas/FlightDetailTypeCounts'
+                Alpha5:
+                  $ref: '#/components/schemas/FlightDetailTypeCounts'
+                Bravo1:
+                  $ref: '#/components/schemas/FlightDetailTypeCounts'
+                Bravo2:
+                  $ref: '#/components/schemas/FlightDetailTypeCounts'
+                Bravo3:
+                  $ref: '#/components/schemas/FlightDetailTypeCounts'
+                Bravo4:
+                  $ref: '#/components/schemas/FlightDetailTypeCounts'
+                Bravo5:
+                  $ref: '#/components/schemas/FlightDetailTypeCounts'
+            tours:
+              type: object
+              description: |
+                Category counts per tour. Alpha is Alpha1 through Alpha5,
+                Bravo is Bravo1 through Bravo5, and None is the None bus.
+              properties:
+                Alpha:
+                  $ref: '#/components/schemas/FlightDetailTypeCounts'
+                Bravo:
+                  $ref: '#/components/schemas/FlightDetailTypeCounts'
+                None:
+                  $ref: '#/components/schemas/FlightDetailTypeCounts'
+            flight:
+              type: object
+              description: |
+                Category counts per tour for people who are not nofly.
+                Keys match stats.flight.
+              properties:
+                Alpha:
+                  $ref: '#/components/schemas/FlightDetailTypeCounts'
+                Bravo:
+                  $ref: '#/components/schemas/FlightDetailTypeCounts'
+                None:
+                  $ref: '#/components/schemas/FlightDetailTypeCounts'
     pairs:
       type: array
       description: List of veteran-guardian pairs with seat/bus assignments
@@ -235,3 +305,36 @@ FlightDetailPerson:
         comms_username:
           type: string
           description: Push-to-talk username
+
+FlightDetailTypeCounts:
+  type: object
+  description: |
+    Person counts for one bus, tour, or flight key. All four keys are always
+    present and sum to the matching combined total.
+  additionalProperties: false
+  required:
+    - Veteran
+    - Guardian
+    - Crew
+    - Other
+  properties:
+    Veteran:
+      type: integer
+      minimum: 0
+      description: People whose type is Veteran
+    Guardian:
+      type: integer
+      minimum: 0
+      description: |
+        People whose type is Guardian and whose crew.crew_position is missing
+        or an empty string
+    Crew:
+      type: integer
+      minimum: 0
+      description: |
+        People whose type is Guardian and whose crew.crew_position is a
+        non-empty string
+    Other:
+      type: integer
+      minimum: 0
+      description: People whose type is neither Veteran nor Guardian
