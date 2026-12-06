@@ -153,7 +153,17 @@ function guardianDoc(overrides = {}) {
 
 function mergeDoc(doc, overrides) {
     for (const [key, value] of Object.entries(overrides)) {
-        if (value && typeof value === 'object' && !Array.isArray(value) && doc[key] && typeof doc[key] === 'object') {
+        if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+            throw new Error(`Refusing prototype key ${key}`);
+        }
+        if (
+            value
+            && typeof value === 'object'
+            && !Array.isArray(value)
+            && Object.prototype.hasOwnProperty.call(doc, key)
+            && doc[key]
+            && typeof doc[key] === 'object'
+        ) {
             doc[key] = mergeDoc(doc[key], value);
         } else {
             doc[key] = value;
@@ -195,7 +205,12 @@ function poisonedVeteran() {
 function poisonedGuardian() {
     return guardianDoc({
         address: { email: WEBSERVICE_EMAIL },
-        flight: { seat: EQUALS_FORMULA, training_notes: QUOTED_FORMULA },
+        flight: {
+            seat: EQUALS_FORMULA,
+            training: EQUALS_FORMULA,
+            training_complete: false,
+            training_notes: QUOTED_FORMULA
+        },
         medical: { experience: WHITESPACE_FORMULA },
         call: { notes: PLUS_FORMULA },
         apparel: { notes: BREAKOUT },
@@ -339,6 +354,7 @@ describe('CSV formula injection', () => {
         expectNoFormulaCells(csv);
         expectSafeColumn(csv, 'medical_notes_exp', WHITESPACE_FORMULA);
         expectSafeColumn(csv, 'flight_seat', EQUALS_FORMULA);
+        expectSafeColumn(csv, 'flight_training', EQUALS_FORMULA);
         expectSafeColumn(csv, 'flight_training_notes', QUOTED_FORMULA);
         expectSafeColumn(csv, 'apparel_notes', BREAKOUT);
         expectSafeColumn(csv, 'addr_email', WEBSERVICE_EMAIL);
@@ -358,8 +374,9 @@ describe('CSV formula injection', () => {
         expectSafeColumn(csv, 'call_center_notes', EQUALS_FORMULA, 1);
         expectSafeColumn(csv, 'call_assigned_to', AT_FORMULA, 1);
         expectSafeColumn(csv, 'apparel_date', PLUS_FORMULA, 1);
-        expectSafeColumn(csv, 'flight_training', EQUALS_FORMULA, 1);
+        expectSafeColumn(csv, 'flight_training', '', 1);
         expectSafeColumn(csv, 'pair_last_name', '=Only', 1);
+        expectSafeColumn(csv, 'flight_training', EQUALS_FORMULA, 2);
         expectSafeColumn(csv, 'apparel_notes', BREAKOUT, 2);
         expectSafeColumn(csv, 'call_center_notes', PLUS_FORMULA, 2);
         expectSafeColumn(csv, 'flight_confirmed_by', 'sam', 2);
