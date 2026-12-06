@@ -19,6 +19,51 @@ function splitPairName(pairName) {
     return { pairFirstName, pairLastName };
 }
 
+/**
+ * Stored documents can hold non-string values that the model never wrote, so
+ * callers skip a row when this returns null rather than failing the export.
+ */
+function splitStoredName(name) {
+    if (name === undefined || name === null) {
+        return [];
+    }
+    if (typeof name !== 'string') {
+        return null;
+    }
+    return name.split(' ');
+}
+
+function pairNameForRow(r) {
+    if (r.type === 'Veteran') {
+        return splitStoredName(r.guardian ? r.guardian.name : undefined);
+    }
+    if (r.type === 'Guardian' && r.veteran && r.veteran.pairings) {
+        const pairings = r.veteran.pairings;
+        if (!Array.isArray(pairings)) {
+            return null;
+        }
+        if (pairings.length === 0) {
+            return [];
+        }
+        const pairing = pairings[0];
+        if (!pairing || typeof pairing !== 'object') {
+            return null;
+        }
+        return typeof pairing.name === 'string' ? pairing.name.split(' ') : null;
+    }
+    return [];
+}
+
+function serviceActivityForRow(r) {
+    if (!r.service || !r.service.activity) {
+        return '';
+    }
+    if (typeof r.service.activity !== 'string') {
+        return null;
+    }
+    return r.service.activity.replace(/"/g, "''");
+}
+
 function appendCsvRow(result, parts) {
     for (const key in result) {
         const value = result[key];
@@ -73,7 +118,7 @@ export function formatFlightCsv(rows) {
 
   for (const row of rows) {
     const r = row.doc;
-    let pairName = [];
+    const pairName = pairNameForRow(r);
     let pairFirstName = '';
     let pairLastName = '';
     let training = '';
@@ -81,13 +126,9 @@ export function formatFlightCsv(rows) {
     let exempt = '';
 
     if (r.type === 'Veteran') {
-      pairName = r.guardian.name.split(' ');
       conflict = (r.vet_type || 'WWII');
       medNotesExp = (r.medical.review || '');
     } else if (r.type === 'Guardian') {
-      if ((r.veteran) && (r.veteran.pairings) && (r.veteran.pairings.length > 0)) {
-        pairName = r.veteran.pairings[0].name.split(' ');
-      }
       if (r.flight.paid) {
         paid = 'Y';
       } else {
@@ -111,6 +152,11 @@ export function formatFlightCsv(rows) {
       training = grdTrainStatus[r.guardian.id];
     }
 
+    serviceActivity = serviceActivityForRow(r);
+    if (pairName === null || serviceActivity === null) {
+      continue;
+    }
+
     ({ pairFirstName, pairLastName } = splitPairName(pairName));
 
     ensureNested(r, ['apparel'], {});
@@ -118,12 +164,6 @@ export function formatFlightCsv(rows) {
     ensureNested(r, ['call'], {});
     ensureNested(r, ['alt_contact'], {});
     ensureNested(r, ['alt_contact', 'address'], {});
-
-    if (r.service && r.service.activity) {
-      serviceActivity = r.service.activity.replace(/"/g, "''");
-    } else {
-      serviceActivity = '';
-    }
 
     resultRows.push({
         flight_id:                     r.flight.id,
@@ -230,20 +270,16 @@ export function formatCallCenterFollowupCsv(rows) {
 
   for (const row of rows) {
     const r = row.doc;
-    let pairName = [];
+    const pairName = pairNameForRow(r);
     let pairFirstName = '';
     let pairLastName = '';
     let training = '';
     let paid = '';
 
     if (r.type === 'Veteran') {
-      pairName = r.guardian.name.split(' ');
       conflict = (r.vet_type || 'WWII');
       medNotesExp = (r.medical.review || '');
     } else if (r.type === 'Guardian') {
-      if ((r.veteran) && (r.veteran.pairings) && (r.veteran.pairings.length > 0)) {
-        pairName = r.veteran.pairings[0].name.split(' ');
-      }
       if (r.flight.training) {
         if (r.flight.training_complete) {
           training = '* ';
@@ -256,6 +292,10 @@ export function formatCallCenterFollowupCsv(rows) {
         paid = 'N';
       }
       medNotesExp = (r.medical.experience || '');
+    }
+
+    if (pairName === null) {
+      continue;
     }
 
     ({ pairFirstName, pairLastName } = splitPairName(pairName));
