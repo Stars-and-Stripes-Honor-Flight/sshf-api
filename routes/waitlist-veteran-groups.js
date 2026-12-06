@@ -12,6 +12,7 @@ const dbName = process.env.DB_NAME;
  *       Retrieves active veterans that have a flight group assignment and
  *       returns them grouped by group number.
  *       Group keys are sorted ascending in the API response.
+ *       View rows whose group key is not a non-empty string are omitted.
  *     tags: [Waitlist]
  *     security:
  *       - GoogleAuth: []
@@ -75,6 +76,10 @@ export async function getWaitlistVeteranGroups(req, res) {
         for (const row of data.rows || []) {
             const group = row.key;
             const name = row.value;
+
+            if (typeof group !== 'string' || group.length === 0) {
+                continue;
+            }
 
             if (!groupedNames.has(group)) {
                 groupedNames.set(group, []);
