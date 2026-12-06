@@ -21,14 +21,36 @@ const FREE_TEXT_FIELDS = {
 const NONE_EMPTY_FIELDS = new Set([
     'flight.bus',
     'flight.id',
+    'flight.training',
     'apparel.jacket_size',
+    'apparel.shirt_size',
+    'apparel.delivery',
+    'apparel.item',
     'shirt.size',
     'medical.food_restriction',
     'accommodations.room_type'
 ]);
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T/;
+const ROW_FIELDS = Object.freeze([
+    '_id',
+    'address.city',
+    'address.phone_day',
+    'address.state',
+    'app_date',
+    'flight.bus',
+    'flight.id',
+    'flight.status',
+    'guardian.id',
+    'guardian.name',
+    'name.first',
+    'name.last',
+    'name.nickname',
+    'type',
+    'veteran.pairings'
+]);
+
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const ISO_DATETIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?Z$/;
 
 /**
  * @param {string} value
@@ -58,10 +80,15 @@ function assertPlainObject(value, label) {
     }
 }
 
+let cachedCatalogFields = null;
+
 function catalogFieldsByPath() {
-    const catalog = buildSearchCatalog();
-    const map = new Map(catalog.fields.map((field) => [field.field, field]));
-    return { catalog, map };
+    if (!cachedCatalogFields) {
+        const catalog = buildSearchCatalog();
+        const map = new Map(catalog.fields.map((field) => [field.field, field]));
+        cachedCatalogFields = { catalog, map };
+    }
+    return cachedCatalogFields;
 }
 
 function busCodeForValue(value) {
@@ -76,15 +103,52 @@ function busCodeForValue(value) {
     throw new Error(`Validation failed: invalid enum value for flight.bus: ${value}`);
 }
 
+function isValidCalendarDate(year, month, day) {
+    if (month < 1 || month > 12 || day < 1 || day > 31) {
+        return false;
+    }
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year
+        && date.getUTCMonth() === month - 1
+        && date.getUTCDate() === day;
+}
+
+function nextIsoDate(isoDate) {
+    const [, y, m, d] = ISO_DATE.exec(isoDate);
+    const next = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d) + 1));
+    const year = String(next.getUTCFullYear()).padStart(4, '0');
+    const month = String(next.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(next.getUTCDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
 function validateDateValue(value, fieldPath) {
     if (typeof value !== 'string' || !value) {
         throw new Error('Validation failed: date value must be a non-empty string');
     }
-    if (ISO_DATE.test(value)) {
-        return value;
+    if (/[\u0000-\u001F\u007F]/.test(value)) {
+        throw new Error('Validation failed: control characters are not allowed');
     }
-    if (fieldPath.startsWith('metadata.') && ISO_DATETIME.test(value)) {
-        return value;
+    const dateMatch = ISO_DATE.exec(value);
+    if (dateMatch) {
+        if (isValidCalendarDate(Number(dateMatch[1]), Number(dateMatch[2]), Number(dateMatch[3]))) {
+            return value;
+        }
+        throw new Error(`Validation failed: invalid date value for ${fieldPath}`);
+    }
+    if (fieldPath.startsWith('metadata.')) {
+        const dtMatch = ISO_DATETIME.exec(value);
+        if (dtMatch) {
+            const year = Number(dtMatch[1]);
+            const month = Number(dtMatch[2]);
+            const day = Number(dtMatch[3]);
+            const hour = Number(dtMatch[4]);
+            const minute = Number(dtMatch[5]);
+            const second = Number(dtMatch[6]);
+            if (isValidCalendarDate(year, month, day) && hour <= 23 && minute <= 59 && second <= 59) {
+                return value;
+            }
+        }
     }
     throw new Error(`Validation failed: invalid date value for ${fieldPath}`);
 }
@@ -127,6 +191,20 @@ function emptyClause(fieldPath) {
 
 function notEmptyClause(fieldPath) {
     return { $not: emptyClause(fieldPath) };
+}
+
+function emptyArrayClause(fieldPath) {
+    return {
+        $or: [
+            { [fieldPath]: { $exists: false } },
+            { [fieldPath]: null },
+            { [fieldPath]: { $size: 0 } }
+        ]
+    };
+}
+
+function notEmptyArrayClause(fieldPath) {
+    return { $not: emptyArrayClause(fieldPath) };
 }
 
 function wildcardPattern(value) {
@@ -176,11 +254,15 @@ function textPattern(op, value, caseSensitive) {
 }
 
 function lastNamePattern(token) {
-    const lower = token.toLowerCase();
+    const stripped = token.replace(/['. -]+/g, '').toLowerCase();
+    if (!stripped) {
+        return null;
+    }
+    const chars = Array.from(stripped);
     const segments = [];
-    for (let index = 0; index < lower.length; index += 1) {
-        segments.push(escapeRegex(lower[index]));
-        if (index < lower.length - 1) {
+    for (let index = 0; index < chars.length; index += 1) {
+        segments.push(escapeRegex(chars[index]));
+        if (index < chars.length - 1) {
             segments.push("['. -]*");
         }
     }
@@ -208,10 +290,10 @@ function compileCondition(condition, fieldMap) {
     if (field === 'veteran.pairings.id' || field === 'veteran.pairings.name') {
         const subKey = field === 'veteran.pairings.id' ? 'id' : 'name';
         if (op === 'is_empty') {
-            return { 'veteran.pairings': { $size: 0 } };
+            return emptyArrayClause('veteran.pairings');
         }
         if (op === 'is_not_empty') {
-            return notEmptyClause('veteran.pairings');
+            return notEmptyArrayClause('veteran.pairings');
         }
         const pattern = textPattern(op, value, false);
         return { 'veteran.pairings': { $elemMatch: { [subKey]: pattern } } };
@@ -227,11 +309,7 @@ function compileCondition(condition, fieldMap) {
         if (value === null || Array.isArray(value) || typeof value === 'object') {
             throw new Error('Validation failed: invalid text value type');
         }
-        const pattern = textPattern(op, value, fieldMeta.caseSensitive === true);
-        if (pattern && typeof pattern === 'object' && pattern.$eq) {
-            return { [field]: pattern };
-        }
-        return { [field]: pattern };
+        return { [field]: textPattern(op, value, fieldMeta.caseSensitive === true) };
     }
 
     if (fieldMeta.type === 'boolean') {
@@ -259,12 +337,18 @@ function compileCondition(condition, fieldMap) {
                 throw new Error('Validation failed: between requires a two-element array');
             }
             const [min, max] = value;
-            if (typeof min !== 'number' || typeof max !== 'number' || min > max) {
+            if (
+                typeof min !== 'number'
+                || typeof max !== 'number'
+                || !Number.isFinite(min)
+                || !Number.isFinite(max)
+                || min > max
+            ) {
                 throw new Error('Validation failed: invalid between range');
             }
             return { [field]: { $gte: min, $lte: max } };
         }
-        if (typeof value !== 'number') {
+        if (typeof value !== 'number' || !Number.isFinite(value)) {
             throw new Error('Validation failed: number value required');
         }
         if (op === 'equals') {
@@ -282,6 +366,7 @@ function compileCondition(condition, fieldMap) {
         if (op === 'is_empty' || op === 'is_not_empty') {
             return op === 'is_empty' ? emptyClause(field) : notEmptyClause(field);
         }
+        const isMetadataTimestamp = field.startsWith('metadata.');
         if (op === 'between') {
             if (!Array.isArray(value) || value.length !== 2) {
                 throw new Error('Validation failed: between requires a two-element array');
@@ -291,16 +376,25 @@ function compileCondition(condition, fieldMap) {
             if (min > max) {
                 throw new Error('Validation failed: invalid between range');
             }
+            if (isMetadataTimestamp && ISO_DATE.test(max)) {
+                return { [field]: { $gte: min, $lt: nextIsoDate(max) } };
+            }
             return { [field]: { $gte: min, $lte: max } };
         }
         const dateValue = validateDateValue(value, field);
         if (op === 'equals') {
+            if (isMetadataTimestamp && ISO_DATE.test(dateValue)) {
+                return { [field]: { $gte: dateValue, $lt: nextIsoDate(dateValue) } };
+            }
             return { [field]: dateValue };
         }
         if (op === 'before') {
             return { [field]: { $lt: dateValue } };
         }
         if (op === 'after') {
+            if (isMetadataTimestamp && ISO_DATE.test(dateValue)) {
+                return { [field]: { $gte: nextIsoDate(dateValue) } };
+            }
             return { [field]: { $gt: dateValue } };
         }
     }
@@ -320,8 +414,14 @@ function compileCondition(condition, fieldMap) {
 
 function compileEnumCondition(condition, fieldMeta, recordTypes) {
     const { field, op, value } = condition;
-  if (op === 'is_empty' || op === 'is_not_empty') {
-        return compileCondition(condition, new Map([[field, fieldMeta]]));
+    if (!fieldMeta.operators.includes(op)) {
+        throw new Error(`Validation failed: operator ${op} is not allowed for ${field}`);
+    }
+    if (op === 'is_empty') {
+        return emptyClause(field);
+    }
+    if (op === 'is_not_empty') {
+        return notEmptyClause(field);
     }
     const normalized = normalizeEnumValues(fieldMeta, recordTypes, value);
     if (op === 'is') {
@@ -334,7 +434,7 @@ function compileEnumCondition(condition, fieldMeta, recordTypes) {
             ? { [field]: { $not: { $eq: normalized[0] } } }
             : { [field]: { $not: { $in: normalized } } };
     }
-    return compileCondition(condition, new Map([[field, fieldMeta]]));
+    throw new Error(`Validation failed: operator ${op} is not allowed for ${field}`);
 }
 
 function intersectTypes(current, next) {
@@ -342,20 +442,27 @@ function intersectTypes(current, next) {
     return current.filter((type) => set.has(type));
 }
 
-function fieldsProjection(catalog) {
-    const paths = new Set(['_id', 'type']);
-    for (const field of catalog.fields) {
-        if (!field.field.includes('history')) {
-            paths.add(field.field);
-        }
+function resolveNarrowedTypes(selectedTypes, conditions, fieldMap) {
+    let runningTypes = [...selectedTypes];
+    if (!Array.isArray(conditions)) {
+        return runningTypes;
     }
-    paths.add('name.first');
-    paths.add('name.last');
-    paths.add('name.nickname');
-    paths.add('guardian.id');
-    paths.add('guardian.name');
-    paths.add('veteran.pairings');
-    return [...paths].sort();
+    for (const condition of conditions) {
+        const fieldMeta = fieldMap.get(condition.field);
+        if (!fieldMeta) {
+            throw new Error('Validation failed: unknown field');
+        }
+        const nextTypes = intersectTypes(runningTypes, fieldMeta.recordTypes);
+        if (nextTypes.length === 0) {
+            throw new Error(`Validation failed: field ${condition.field} is not available for ${runningTypes.join(', ')}`);
+        }
+        runningTypes = nextTypes;
+    }
+    return runningTypes;
+}
+
+function fieldsProjection() {
+    return [...ROW_FIELDS];
 }
 
 export class StructuredSearchRequest {
@@ -389,7 +496,7 @@ export class StructuredSearchRequest {
                     throw new Error('Validation failed: invalid record type');
                 }
             }
-            selectedTypes = [...this.types];
+            selectedTypes = [...new Set(this.types)];
         }
 
         if (this.text !== undefined && typeof this.text !== 'string') {
@@ -428,71 +535,38 @@ export class StructuredSearchRequest {
             }
         }
 
-        const { map: fieldMap } = catalogFieldsByPath();
-        let runningTypes = [...selectedTypes];
-
-        if (Array.isArray(this.conditions)) {
-            for (const condition of this.conditions) {
-                const fieldMeta = fieldMap.get(condition.field);
-                if (!fieldMeta) {
-                    throw new Error('Validation failed: unknown field');
-                }
-                const typesForValue = intersectTypes(runningTypes, fieldMeta.recordTypes);
-                if (typesForValue.length === 0) {
-                    throw new Error(`Validation failed: field ${condition.field} is not available for ${selectedTypes.join(', ')}`);
-                }
-                if (fieldMeta.type === 'enum' && (condition.op === 'is' || condition.op === 'is_not')) {
-                    normalizeEnumValues(fieldMeta, typesForValue, condition.value);
-                } else {
-                    compileCondition(condition, fieldMap);
-                }
-                runningTypes = typesForValue;
-            }
-        }
-
-        this._selectedTypes = selectedTypes;
-        this._narrowedTypes = runningTypes;
-    }
-
-    compile() {
         const { catalog, map: fieldMap } = catalogFieldsByPath();
-        const andParts = [];
-        let types = [...this._selectedTypes];
+        const narrowedTypes = resolveNarrowedTypes(selectedTypes, this.conditions, fieldMap);
 
         const conditionClauses = [];
         if (Array.isArray(this.conditions)) {
             for (const condition of this.conditions) {
                 const fieldMeta = fieldMap.get(condition.field);
-                types = intersectTypes(types, fieldMeta.recordTypes);
-                if (types.length === 0) {
-                    throw new Error('Validation failed: incompatible conditions for record types');
-                }
                 const clause = fieldMeta.type === 'enum'
-                    ? compileEnumCondition(condition, fieldMeta, types)
+                    ? compileEnumCondition(condition, fieldMeta, narrowedTypes)
                     : compileCondition(condition, fieldMap);
                 conditionClauses.push(clause);
             }
         }
 
-        if (types.length === 0) {
-            throw new Error('Validation failed: incompatible conditions for record types');
-        }
-
-        if (types.length === 1) {
-            andParts.push({ type: types[0] });
+        const andParts = [];
+        if (narrowedTypes.length === 1) {
+            andParts.push({ type: narrowedTypes[0] });
         } else {
-            andParts.push({ type: { $in: types } });
+            andParts.push({ type: { $in: narrowedTypes } });
         }
-
         andParts.push(...conditionClauses);
 
         if (typeof this.text === 'string' && this.text.trim()) {
             const tokens = this.text.trim().split(/\s+/).filter(Boolean);
             for (const token of tokens) {
                 const orParts = [];
-                const letters = /[a-zA-Z]/.test(token);
+                const letters = /\p{L}/u.test(token);
                 if (letters) {
-                    orParts.push({ 'name.last': lastNamePattern(token) });
+                    const lastPattern = lastNamePattern(token);
+                    if (lastPattern) {
+                        orParts.push({ 'name.last': lastPattern });
+                    }
                     const escaped = escapeRegex(token);
                     orParts.push({ 'name.first': { $regex: `^(?i)${escaped}` } });
                     orParts.push({ 'name.nickname': { $regex: `^(?i)${escaped}` } });
@@ -511,40 +585,63 @@ export class StructuredSearchRequest {
         }
 
         const limit = this.normalizeLimit();
-        const result = {
+        const compiled = {
             selector: andParts.length === 1 ? andParts[0] : { $and: andParts },
-            fields: fieldsProjection(catalog),
+            fields: fieldsProjection(),
             limit,
             catalogVersion: catalog.version
         };
         if (this.bookmark !== undefined) {
-            result.bookmark = this.bookmark;
+            compiled.bookmark = this.bookmark;
+        }
+
+        this._selectedTypes = selectedTypes;
+        this._narrowedTypes = narrowedTypes;
+        this._compiled = compiled;
+    }
+
+    compile() {
+        const result = {
+            selector: this._compiled.selector,
+            fields: [...this._compiled.fields],
+            limit: this._compiled.limit,
+            catalogVersion: this._compiled.catalogVersion
+        };
+        if (this._compiled.bookmark !== undefined) {
+            result.bookmark = this._compiled.bookmark;
         }
         return result;
     }
 
     normalizeLimit() {
-        if (this.limit === undefined || this.limit === null) {
+        if (
+            this.limit === undefined
+            || this.limit === null
+            || this.limit === ''
+            || typeof this.limit === 'boolean'
+            || typeof this.limit === 'object'
+        ) {
             return QueryRequest.DEFAULT_LIMIT;
         }
         const num = Number(this.limit);
-        if (Number.isNaN(num)) {
+        if (!Number.isFinite(num)) {
             return QueryRequest.DEFAULT_LIMIT;
         }
-        if (num < QueryRequest.MIN_LIMIT) {
+        const truncated = Math.trunc(num);
+        if (truncated < QueryRequest.MIN_LIMIT) {
             return QueryRequest.MIN_LIMIT;
         }
-        if (num > QueryRequest.MAX_LIMIT) {
+        if (truncated > QueryRequest.MAX_LIMIT) {
             return QueryRequest.MAX_LIMIT;
         }
-        return num;
+        return truncated;
     }
 
     toRequestBody() {
-        const compiled = this.compile();
+        const compiled = this._compiled;
         const query = new QueryRequest({
             selector: compiled.selector,
-            fields: compiled.fields,
+            fields: [...compiled.fields],
             limit: compiled.limit,
             bookmark: compiled.bookmark
         });

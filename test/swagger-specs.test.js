@@ -628,4 +628,18 @@ describe('OpenAPI spec generation', () => {
         expect(rowSchema, 'structured search row schema').to.be.an('object');
         expect(rowSchema.properties || {}).to.not.have.property('href');
     });
+
+    it('documents StructuredSearchRequest validation bounds and operator enum', () => {
+        const requestSchema = specs.components?.schemas?.StructuredSearchRequest;
+        expect(requestSchema.additionalProperties).to.equal(false);
+        expect(requestSchema.properties.types.minItems).to.equal(1);
+        expect(requestSchema.properties.text.maxLength).to.equal(200);
+        expect(requestSchema.properties.conditions.maxItems).to.equal(25);
+        expect(requestSchema.properties.bookmark.maxLength).to.equal(2000);
+        expect(requestSchema.properties.conditions.items.properties.op.enum).to.have.members([
+            'equals', 'starts_with', 'contains', 'wildcard',
+            'before', 'after', 'between',
+            'is', 'is_not', 'is_empty', 'is_not_empty'
+        ]);
+    });
 });

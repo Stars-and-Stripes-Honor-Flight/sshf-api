@@ -1,7 +1,7 @@
 /**
- * POST /search/structured compile contract (issue #172, tests only).
+ * POST /search/structured compile contract (issues #172, #211).
  *
- * models/structured_search_request.js is not implemented yet:
+ * models/structured_search_request.js exports:
  * - export function escapeRegex(value)
  * - export class StructuredSearchRequest
  *     constructor(data) throws Error 'Validation failed: ...'
@@ -379,6 +379,95 @@ describe('StructuredSearchRequest', () => {
                 $lt: '2020-01-01'
             });
         });
+
+        it('rejects non-finite numbers, invalid calendar dates, and malformed ISO timestamps', async () => {
+            const { StructuredSearchRequest } = await loadCompiler();
+            const rejected = [
+                { field: 'flight.booksOrdered', op: 'equals', value: Number.NaN },
+                { field: 'flight.booksOrdered', op: 'after', value: Number.POSITIVE_INFINITY },
+                { field: 'flight.booksOrdered', op: 'between', value: [Number.NEGATIVE_INFINITY, 5] },
+                { field: 'flight.booksOrdered', op: 'between', value: [1, Number.NaN] },
+                { field: 'birth_date', op: 'equals', value: '2024-99-99' },
+                { field: 'birth_date', op: 'equals', value: '2024-02-31' },
+                { field: 'birth_date', op: 'equals', value: '2023-02-29' },
+                { field: 'metadata.created_at', op: 'equals', value: '2024-03-10Tgarbage' },
+                { field: 'metadata.created_at', op: 'equals', value: '2024-03-10Tgarbage\u0007' },
+                { field: 'metadata.created_at', op: 'after', value: '2024-03-10T25:00:00Z' },
+                { field: 'metadata.created_at', op: 'before', value: '2024-03-10T12:00:00' }
+            ];
+            for (const condition of rejected) {
+                expect(
+                    () => requestFor(StructuredSearchRequest, { conditions: [condition] }),
+                    JSON.stringify(condition)
+                ).to.throw(/Validation failed/);
+            }
+
+            expect(() => requestFor(StructuredSearchRequest, {
+                conditions: [{ field: 'birth_date', op: 'equals', value: '2024-02-29' }]
+            })).to.not.throw();
+            expect(() => requestFor(StructuredSearchRequest, {
+                conditions: [{ field: 'metadata.updated_at', op: 'equals', value: '2024-03-10T15:04:05.123Z' }]
+            })).to.not.throw();
+        });
+
+        it('expands YYYY-MM-DD bounds to full-day boundaries on metadata timestamp fields', async () => {
+            const { StructuredSearchRequest } = await loadCompiler();
+
+            const equalsDay = requestFor(StructuredSearchRequest, {
+                conditions: [{ field: 'metadata.created_at', op: 'equals', value: '2024-03-10' }]
+            }).compile();
+            expect(clausesFor(equalsDay.selector, 'metadata.created_at')[0]).to.deep.equal({
+                $gte: '2024-03-10',
+                $lt: '2024-03-11'
+            });
+
+            const yearEnd = requestFor(StructuredSearchRequest, {
+                conditions: [{ field: 'metadata.updated_at', op: 'equals', value: '2024-12-31' }]
+            }).compile();
+            expect(clausesFor(yearEnd.selector, 'metadata.updated_at')[0]).to.deep.equal({
+                $gte: '2024-12-31',
+                $lt: '2025-01-01'
+            });
+
+            const beforeDay = requestFor(StructuredSearchRequest, {
+                conditions: [{ field: 'metadata.created_at', op: 'before', value: '2024-03-10' }]
+            }).compile();
+            expect(clausesFor(beforeDay.selector, 'metadata.created_at')[0]).to.deep.equal({
+                $lt: '2024-03-10'
+            });
+
+            const afterDay = requestFor(StructuredSearchRequest, {
+                conditions: [{ field: 'metadata.created_at', op: 'after', value: '2024-03-10' }]
+            }).compile();
+            expect(clausesFor(afterDay.selector, 'metadata.created_at')[0]).to.deep.equal({
+                $gte: '2024-03-11'
+            });
+
+            const betweenDays = requestFor(StructuredSearchRequest, {
+                conditions: [{ field: 'metadata.created_at', op: 'between', value: ['2024-03-01', '2024-03-10'] }]
+            }).compile();
+            expect(clausesFor(betweenDays.selector, 'metadata.created_at')[0]).to.deep.equal({
+                $gte: '2024-03-01',
+                $lt: '2024-03-11'
+            });
+
+            const betweenMixed = requestFor(StructuredSearchRequest, {
+                conditions: [{
+                    field: 'metadata.created_at',
+                    op: 'between',
+                    value: ['2024-03-01', '2024-03-10T15:04:05Z']
+                }]
+            }).compile();
+            expect(clausesFor(betweenMixed.selector, 'metadata.created_at')[0]).to.deep.equal({
+                $gte: '2024-03-01',
+                $lte: '2024-03-10T15:04:05Z'
+            });
+
+            const exactTs = requestFor(StructuredSearchRequest, {
+                conditions: [{ field: 'metadata.created_at', op: 'equals', value: '2024-03-10T15:04:05Z' }]
+            }).compile();
+            expect(clausesFor(exactTs.selector, 'metadata.created_at')[0]).to.equal('2024-03-10T15:04:05Z');
+        });
     });
 
     describe('enums, emptiness, and record types', () => {
@@ -549,6 +638,113 @@ describe('StructuredSearchRequest', () => {
                 types: []
             })).to.throw(/Validation failed/);
         });
+
+        it('handles veteran.pairings is_empty and is_not_empty as array complements including missing and null', async () => {
+            const { StructuredSearchRequest } = await loadCompiler();
+            const fieldNames = await loadFieldNames();
+
+            for (const field of ['veteran.pairings.id', 'veteran.pairings.name']) {
+                const empty = requestFor(StructuredSearchRequest, {
+                    types: ['Guardian'],
+                    conditions: [{ field, op: 'is_empty' }]
+                }).compile();
+                expect(empty.selector, `${field} is_empty`).to.deep.equal({
+                    $and: [
+                        { type: 'Guardian' },
+                        {
+                            $or: [
+                                { 'veteran.pairings': { $exists: false } },
+                                { 'veteran.pairings': null },
+                                { 'veteran.pairings': { $size: 0 } }
+                            ]
+                        }
+                    ]
+                });
+                assertSelectorKeys(empty.selector, [...fieldNames, 'veteran.pairings']);
+
+                const notEmpty = requestFor(StructuredSearchRequest, {
+                    types: ['Guardian'],
+                    conditions: [{ field, op: 'is_not_empty' }]
+                }).compile();
+                expect(notEmpty.selector, `${field} is_not_empty`).to.deep.equal({
+                    $and: [
+                        { type: 'Guardian' },
+                        {
+                            $not: {
+                                $or: [
+                                    { 'veteran.pairings': { $exists: false } },
+                                    { 'veteran.pairings': null },
+                                    { 'veteran.pairings': { $size: 0 } }
+                                ]
+                            }
+                        }
+                    ]
+                });
+                assertSelectorKeys(notEmpty.selector, [...fieldNames, 'veteran.pairings']);
+            }
+        });
+
+        it('treats None as empty on all None-defaulting apparel and training sentinel fields', async () => {
+            const { StructuredSearchRequest } = await loadCompiler();
+            for (const field of [
+                'apparel.shirt_size',
+                'apparel.delivery',
+                'apparel.item',
+                'flight.training'
+            ]) {
+                const empty = requestFor(StructuredSearchRequest, {
+                    conditions: [{ field, op: 'is_empty' }]
+                }).compile();
+                expect(JSON.stringify(empty.selector), `${field} is_empty`).to.include('"None"');
+
+                const notEmpty = requestFor(StructuredSearchRequest, {
+                    conditions: [{ field, op: 'is_not_empty' }]
+                }).compile();
+                expect(JSON.stringify(notEmpty.selector), `${field} is_not_empty`).to.include('"$not"');
+                expect(JSON.stringify(notEmpty.selector), `${field} is_not_empty`).to.include('"None"');
+            }
+        });
+
+        it('validates narrowed record types regardless of condition order and reports narrowed types on conflict', async () => {
+            const { StructuredSearchRequest } = await loadCompiler();
+
+            const orderA = requestFor(StructuredSearchRequest, {
+                conditions: [
+                    { field: 'medical.level', op: 'is', value: 'A' },
+                    { field: 'crew.crew_position', op: 'is', value: 'Medical Team' }
+                ]
+            }).compile();
+            const orderB = requestFor(StructuredSearchRequest, {
+                conditions: [
+                    { field: 'crew.crew_position', op: 'is', value: 'Medical Team' },
+                    { field: 'medical.level', op: 'is', value: 'A' }
+                ]
+            }).compile();
+            expect(typeClause(orderA.selector)).to.deep.equal(['Guardian']);
+            expect(typeClause(orderB.selector)).to.deep.equal(['Guardian']);
+            expect(clausesFor(orderA.selector, 'medical.level')).to.deep.equal([{ $eq: 'A' }]);
+            expect(clausesFor(orderA.selector, 'crew.crew_position')).to.deep.equal([{ $eq: 'Medical Team' }]);
+
+            const statusThenCrew = requestFor(StructuredSearchRequest, {
+                conditions: [
+                    { field: 'flight.status', op: 'is', value: 'Copied' },
+                    { field: 'crew.crew_position', op: 'is', value: 'Medical Team' }
+                ]
+            }).compile();
+            expect(typeClause(statusThenCrew.selector)).to.deep.equal(['Guardian']);
+
+            expect(() => requestFor(StructuredSearchRequest, {
+                conditions: [
+                    { field: 'vet_type', op: 'is', value: 'WWII' },
+                    { field: 'crew.crew_position', op: 'is', value: 'Medical Team' }
+                ]
+            })).to.throw(/field crew\.crew_position is not available for Veteran$/);
+
+            const deduped = requestFor(StructuredSearchRequest, {
+                types: ['Veteran', 'Veteran']
+            }).compile();
+            expect(deduped.selector).to.deep.equal({ type: 'Veteran' });
+        });
     });
 
     describe('free-text box', () => {
@@ -673,6 +869,31 @@ describe('StructuredSearchRequest', () => {
                 text: 'bad\u0001text'
             })).to.throw(/Validation failed/);
         });
+
+        it('strips last-name punctuation from search tokens, avoids overlapping quantifiers, and matches non-ASCII letters', async () => {
+            const { StructuredSearchRequest } = await loadCompiler();
+
+            const withApostrophe = requestFor(StructuredSearchRequest, { text: "O'Brien" }).compile();
+            const plain = requestFor(StructuredSearchRequest, { text: 'obrien' }).compile();
+            expect(regexFor(withApostrophe.selector, 'name.last')).to.equal(
+                regexFor(plain.selector, 'name.last')
+            );
+            const pattern = compileMangoRegex(regexFor(withApostrophe.selector, 'name.last'));
+            expect(pattern.test('Obrien')).to.equal(true);
+            expect(pattern.test("O'Brien")).to.equal(true);
+            expect(pattern.test('O Brien')).to.equal(true);
+
+            const repeatedPunct = requestFor(StructuredSearchRequest, {
+                text: `a${'-'.repeat(30)}`
+            }).compile();
+            expect(regexFor(repeatedPunct.selector, 'name.last')).to.equal('(?i)a');
+
+            const unicodeOnly = requestFor(StructuredSearchRequest, { text: 'É' }).compile();
+            expect(regexFor(unicodeOnly.selector, 'name.last')).to.equal('(?i)é');
+            expect(regexFor(unicodeOnly.selector, 'name.first')).to.equal('^(?i)É');
+            expect(regexFor(unicodeOnly.selector, 'name.nickname')).to.equal('^(?i)É');
+            expect(regexFor(unicodeOnly.selector, 'address.email')).to.equal('(?is)É');
+        });
     });
 
     describe('bounds and QueryRequest', () => {
@@ -760,6 +981,40 @@ describe('StructuredSearchRequest', () => {
             expect(roundTrip.limit).to.equal(body.limit);
             expect(roundTrip.bookmark).to.equal(body.bookmark);
             expect(typeClause(roundTrip.selector)).to.deep.equal(['Veteran', 'Guardian']);
+        });
+
+        it('projects only the 15 row fields needed for shaping and normalizes non-integer limits', async () => {
+            const { StructuredSearchRequest } = await loadCompiler();
+            const expectedFields = [
+                '_id',
+                'address.city',
+                'address.phone_day',
+                'address.state',
+                'app_date',
+                'flight.bus',
+                'flight.id',
+                'flight.status',
+                'guardian.id',
+                'guardian.name',
+                'name.first',
+                'name.last',
+                'name.nickname',
+                'type',
+                'veteran.pairings'
+            ];
+
+            const compiled = requestFor(StructuredSearchRequest, {}).compile();
+            expect(compiled.fields).to.deep.equal(expectedFields);
+            expect(compiled.fields).to.not.include('medical.limitations');
+            expect(compiled.fields).to.not.include('veteran.pairings.id');
+            expect(compiled.fields).to.not.include('veteran.pairings.name');
+
+            expect(requestFor(StructuredSearchRequest, { limit: 1.5 }).compile().limit).to.equal(1);
+            expect(requestFor(StructuredSearchRequest, { limit: 25.9 }).compile().limit).to.equal(25);
+            expect(requestFor(StructuredSearchRequest, { limit: '' }).compile().limit).to.equal(25);
+            expect(requestFor(StructuredSearchRequest, { limit: true }).compile().limit).to.equal(25);
+            expect(requestFor(StructuredSearchRequest, { limit: [] }).compile().limit).to.equal(25);
+            expect(requestFor(StructuredSearchRequest, { limit: Number.POSITIVE_INFINITY }).compile().limit).to.equal(25);
         });
     });
 });

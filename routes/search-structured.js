@@ -118,13 +118,13 @@ export async function postStructuredSearch(req, res) {
         });
 
         if (response.status === 400) {
-            const errorData = await response.json();
+            const errorData = await response.json().catch(() => ({}));
             const errorMessage = errorData.reason || errorData.error || 'Invalid query';
             return res.status(400).json({ error: errorMessage });
         }
 
         if (!response.ok) {
-            const errorData = await response.json();
+            const errorData = await response.json().catch(() => ({}));
             return res.status(500).json({
                 error: stableDatabaseError('Database error', errorData, response.status)
             });
