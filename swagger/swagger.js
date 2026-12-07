@@ -149,7 +149,11 @@ const definition = {
       'FlightStatusBulkResult',
       'FutureStatusActivateRequest',
       'ReportCatalog',
-      'ReportResult'
+      'ReportResult',
+      'Dashboard',
+      'SearchCatalog',
+      'StructuredSearchRequest',
+      'StructuredSearchResults'
     )
   },
   security: [

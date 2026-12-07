@@ -10,7 +10,9 @@
  * Each function takes the view rows array. Every row includes doc.
  * An empty rows array is an empty string (no header).
  *
- * Quirks the lists actually emit, and the formatters must keep:
+ * Quirks the lists actually emit, and the formatters keep (except for CSV
+ * hardening: embedded double quotes are doubled per RFC 4180 and trimmed
+ * values starting with =, +, -, or @ are prefixed with a single quote):
  *   header and every row end with a trailing comma; LF only
  *   quote a value only when it is truthy and length > 0, then trim
  *   numbers and true are unquoted; 0, false, and empty are omitted
@@ -515,8 +517,12 @@ describe('models/export_csv.js', () => {
         expect(mod[formatName](structuredClone(rows))).to.equal(expected);
     }
 
-    it('formatFlightCsv matches the flight-csv list', async () => {
-        await matches(FLIGHT_LIST, 'formatFlightCsv', flightQuirkRows());
+    it('formatFlightCsv matches the flight-csv list except RFC 4180 quote escaping', async () => {
+        const rows = flightQuirkRows();
+        const expected = runList(FLIGHT_LIST, structuredClone(rows))
+            .replace('"Say "hi""', '"Say ""hi"""');
+        const mod = await loadFormatters();
+        expect(mod.formatFlightCsv(structuredClone(rows))).to.equal(expected);
     });
 
     it('formatFlightCsv matches the flight-csv list for veterans only', async () => {

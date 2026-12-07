@@ -26,6 +26,7 @@ import { isDirectRun } from './utils/direct_run.js';
 // Import route handlers
 import { getUserPermissions } from './routes/user.js';
 import { getSearch } from './routes/search.js';
+import { getSearchCatalog, postStructuredSearch } from './routes/search-structured.js';
 import { postQuery } from './routes/query.js';
 import { createDocument, retrieveDocument, updateDocument, deleteDocument, listDocumentRevisions, diffDocument } from './routes/docs.js';
 import {
@@ -70,6 +71,7 @@ import { listFlights, createFlight, retrieveFlight, updateFlight } from './route
 import { getFlightAssignments, addVeteransToFlight } from './routes/flight-assignments.js';
 import { completeFlight, activateFutureStatus } from './routes/flight-status.js';
 import { getFlightDetail } from './routes/flight-detail.js';
+import { getDashboard } from './routes/dashboard.js';
 import { getWaitlist } from './routes/waitlist.js';
 import { getWaitlistVeteranGroups } from './routes/waitlist-veteran-groups.js';
 import { getRecentActivity } from './routes/recent-activity.js';
@@ -185,7 +187,9 @@ function requireRoutePermission(method, path) {
 // Route definitions
 app.get('/user/permissions', authenticate, getUserPermissions);
 app.get("/search", authenticate, requireRoutePermission('GET', '/search'), dbSession, getSearch);
+app.get('/search/catalog', authenticate, requireRoutePermission('GET', '/search/catalog'), getSearchCatalog);
 app.use(express.json()); // for parsing application/json
+app.post('/search/structured', authenticate, requireRoutePermission('POST', '/search/structured'), dbSession, postStructuredSearch);
 app.post("/query", authenticate, requireRoutePermission('POST', '/query'), dbSession, postQuery);
 
 // Generic document routes
@@ -248,6 +252,9 @@ app.post("/flights/:id/assignments", authenticate, requireRoutePermission('POST'
 
 // Flight detail routes
 app.get("/flights/:id/detail", authenticate, requireRoutePermission('GET', '/flights/:id/detail'), dbSession, getFlightDetail);
+
+// Dashboard route
+app.get("/dashboard", authenticate, requireRoutePermission('GET', '/dashboard'), dbSession, getDashboard);
 
 // Waitlist routes
 app.get("/waitlist", authenticate, requireRoutePermission('GET', '/waitlist'), dbSession, getWaitlist);

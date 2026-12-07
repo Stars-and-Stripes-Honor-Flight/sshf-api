@@ -409,8 +409,8 @@ properties:
     type: object
     properties:
       received:
-        type: string
-        description: 'Date mail call was received. Changes are recorded in call.history.'
+        type: boolean
+        description: 'Whether mail call was received. Changes are recorded in call.history.'
         x-historyTracked:
           historyArray: 'call.history'
           displayName: 'mail call received'

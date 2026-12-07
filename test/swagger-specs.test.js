@@ -522,4 +522,124 @@ describe('OpenAPI spec generation', () => {
         expect(description).to.match(/Tour Lead/);
         expect(description).to.include('$');
     });
+
+    it('documents GET /dashboard in 2.1.0 with Dashboard and records:read', () => {
+        expect(specs.info.version).to.equal('2.1.0');
+
+        const operation = specs.paths['/dashboard']?.get;
+        expect(operation, 'missing GET /dashboard').to.be.an('object');
+        expect(operation['x-required-permission']).to.equal('records:read');
+        expect(operation.security).to.deep.equal([{ GoogleAuth: [] }]);
+        expect(operation.parameters || []).to.deep.equal([]);
+        expect(operation.responses).to.include.all.keys('200', '401', '403', '500', '503');
+        expect(operation.responses['200'].content['application/json'].schema.$ref)
+            .to.equal('#/components/schemas/Dashboard');
+
+        const schema = specs.components?.schemas?.Dashboard;
+        expect(schema, 'missing Dashboard schema').to.be.an('object');
+        expect(schema.type).to.equal('object');
+        expect(schema.required).to.have.members(['generated_at', 'waitlist', 'flights']);
+        expect(schema.properties).to.not.have.property('widgets');
+        expect(schema.properties.waitlist.required).to.deep.equal(['veterans']);
+        expect(schema.properties.waitlist.properties).to.not.have.property('guardians');
+        expect(schema.properties.waitlist.properties).to.not.have.property('oldest_application_date');
+
+        const flight = schema.properties.flights.items;
+        expect(flight.required).to.have.members([
+            'id',
+            'name',
+            'flight_date',
+            'capacity',
+            'available_seats',
+            'veterans',
+            'guardians',
+            'crew'
+        ]);
+        expect(flight.properties.veterans.required).to.have.members([
+            'assigned',
+            'confirmed',
+            'seated',
+            'mail_received'
+        ]);
+        expect(flight.properties.guardians.required).to.have.members([
+            'assigned',
+            'confirmed',
+            'seated',
+            'training_complete'
+        ]);
+        expect(flight.properties.crew.required).to.have.members([
+            'assigned',
+            'confirmed',
+            'seated',
+            'training_complete'
+        ]);
+        expect(flight.properties.veterans.properties).to.not.have.property('training_complete');
+        expect(flight.properties.guardians.properties).to.not.have.property('mail_received');
+    });
+
+    it('documents structured search under 2.1.0 with records:read and the three schemas', () => {
+        expect(specs.info.version).to.equal('2.1.0');
+
+        function schemaNamed(name) {
+            const schema = specs.components?.schemas?.[name];
+            expect(schema, `missing schema ${name}`).to.be.an('object');
+            expect(schema.type, name).to.equal('object');
+            return schema;
+        }
+
+        function deref(schema) {
+            if (schema && typeof schema.$ref === 'string') {
+                const name = schema.$ref.replace('#/components/schemas/', '');
+                return specs.components.schemas[name];
+            }
+            return schema;
+        }
+
+        const catalog = specs.paths['/search/catalog']?.get;
+        expect(catalog, 'missing GET /search/catalog').to.be.an('object');
+        expect(catalog['x-required-permission']).to.equal('records:read');
+        expect(catalog.security).to.deep.equal([{ GoogleAuth: [] }]);
+        expect(catalog.responses).to.include.all.keys('200', '401', '403', '503');
+        expect(catalog.responses['200'].content['application/json'].schema.$ref)
+            .to.equal('#/components/schemas/SearchCatalog');
+
+        const structured = specs.paths['/search/structured']?.post;
+        expect(structured, 'missing POST /search/structured').to.be.an('object');
+        expect(structured['x-required-permission']).to.equal('records:read');
+        expect(structured.security).to.deep.equal([{ GoogleAuth: [] }]);
+        expect(structured.responses).to.include.all.keys('200', '400', '401', '403', '500', '503');
+        expect(structured.requestBody.content['application/json'].schema.$ref)
+            .to.equal('#/components/schemas/StructuredSearchRequest');
+        expect(structured.responses['200'].content['application/json'].schema.$ref)
+            .to.equal('#/components/schemas/StructuredSearchResults');
+
+        const catalogSchema = schemaNamed('SearchCatalog');
+        expect(catalogSchema.required).to.include.members(['version', 'operatorsByType', 'fields']);
+
+        const requestSchema = schemaNamed('StructuredSearchRequest');
+        expect(requestSchema.properties).to.include.keys('types', 'text', 'conditions', 'limit', 'bookmark');
+        expect(requestSchema.properties).to.not.have.property('selector');
+        expect(requestSchema.properties).to.not.have.property('skip');
+        expect(requestSchema.properties).to.not.have.property('update');
+
+        const resultsSchema = schemaNamed('StructuredSearchResults');
+        expect(resultsSchema.required).to.include.members(['rows', 'bookmark', 'selector', 'catalogVersion']);
+        const rowSchema = deref(deref(resultsSchema.properties?.rows)?.items);
+        expect(rowSchema, 'structured search row schema').to.be.an('object');
+        expect(rowSchema.properties || {}).to.not.have.property('href');
+    });
+
+    it('documents StructuredSearchRequest validation bounds and operator enum', () => {
+        const requestSchema = specs.components?.schemas?.StructuredSearchRequest;
+        expect(requestSchema.additionalProperties).to.equal(false);
+        expect(requestSchema.properties.types.minItems).to.equal(1);
+        expect(requestSchema.properties.text.maxLength).to.equal(200);
+        expect(requestSchema.properties.conditions.maxItems).to.equal(25);
+        expect(requestSchema.properties.bookmark.maxLength).to.equal(2000);
+        expect(requestSchema.properties.conditions.items.properties.op.enum).to.have.members([
+            'equals', 'starts_with', 'contains', 'wildcard',
+            'before', 'after', 'between',
+            'is', 'is_not', 'is_empty', 'is_not_empty'
+        ]);
+    });
 });

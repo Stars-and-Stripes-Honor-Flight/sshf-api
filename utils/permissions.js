@@ -36,6 +36,8 @@ const REVIEW_PERMISSIONS = Object.freeze(['applications:accept', 'applications:r
  */
 export const ROUTE_PERMISSIONS = Object.freeze({
     'GET /search': Object.freeze(['records:read']),
+    'GET /search/catalog': Object.freeze(['records:read']),
+    'POST /search/structured': Object.freeze(['records:read']),
     'POST /query': Object.freeze(['records:read']),
     'GET /docs/:id/revisions': Object.freeze(['records:read']),
     'GET /docs/:id/diff': Object.freeze(['records:read']),
@@ -86,6 +88,7 @@ export const ROUTE_PERMISSIONS = Object.freeze({
     'POST /flights/:id/complete': Object.freeze(['flights:manage']),
     'POST /flights/future-status/activate': Object.freeze(['flights:manage']),
     'GET /flights/:id/detail': Object.freeze(['records:read']),
+    'GET /dashboard': Object.freeze(['records:read']),
     'GET /waitlist': Object.freeze(['records:read']),
     'GET /waitlist/veteran-groups': Object.freeze(['records:read']),
     'GET /recent-activity': Object.freeze(['records:read']),
