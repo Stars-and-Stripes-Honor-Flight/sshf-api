@@ -91,6 +91,21 @@ describe('Flight Model', () => {
             expect(() => flight.validate()).to.throw('Name is required');
         });
 
+        it('should reject the reserved unassigned flight name None', () => {
+            const flight = new Flight({ ...baseSampleData, name: 'None' });
+            expect(() => flight.validate()).to.throw('Name None is reserved for people not assigned to a flight');
+        });
+
+        it('should reject None after trimming surrounding whitespace', () => {
+            const flight = new Flight({ ...baseSampleData, name: '  None  ' });
+            expect(() => flight.validate()).to.throw('Name None is reserved');
+        });
+
+        it('should accept names that only contain None', () => {
+            const flight = new Flight({ ...baseSampleData, name: 'None-2026' });
+            expect(() => flight.validate()).to.not.throw();
+        });
+
         it('should reject missing flight_date (empty string)', () => {
             const flight = new Flight({ ...baseSampleData, flight_date: '' });
             expect(() => flight.validate()).to.throw('Flight date is required');

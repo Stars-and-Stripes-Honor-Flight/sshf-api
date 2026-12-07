@@ -1,6 +1,7 @@
 import { VET_TYPES } from './veteran.js';
 import { isFlightCompleted } from '../utils/flight_guard.js';
 import { dbFetch, stableDatabaseError } from '../utils/db.js';
+import { readExactView } from '../utils/exact_view.js';
 
 export const DASHBOARD_CACHE_TTL_MS = 60000;
 
@@ -173,13 +174,10 @@ export async function buildDashboardBody(req) {
 
     const flightSummaries = [];
     for (const flightDoc of openFlights) {
-        const viewUrl = `${dbUrl}/${dbName}/_design/basic/_view/flight_pairings?` +
-            `startkey=${encodeURIComponent(JSON.stringify([flightDoc.name]))}` +
-            `&endkey=${encodeURIComponent(JSON.stringify([flightDoc.name + '\ufff0']))}` +
-            `&descending=false` +
-            `&include_docs=true`;
-        const pairingsData = await readView(req, viewUrl, 'Failed to retrieve flight pairings');
-        flightSummaries.push(summarizeFlight(flightDoc, pairingsData.rows));
+        const pairingRows = await readExactView(req, 'flight_pairings', flightDoc.name, {
+            errorMessage: 'Failed to retrieve flight pairings'
+        });
+        flightSummaries.push(summarizeFlight(flightDoc, pairingRows));
     }
 
     return {

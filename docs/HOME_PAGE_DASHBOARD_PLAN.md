@@ -289,9 +289,12 @@ The handler reads `process.env.DB_URL` and `DB_NAME` on each request.
    `include_docs=true`, `descending=true`. Keep documents
    `isFlightCompleted` rejects. Sort the kept flights by `flight_date`
    ascending.
-3. For each kept flight, `flight_pairings` with the detail route's
-   range: `startkey=[name]`, `endkey=[name + "\\ufff0"]`,
-   `include_docs=true`.
+3. For each kept flight, `flight_pairings` through `readExactView`
+   (`utils/exact_view.js`), the detail route's exact range:
+   `startkey=[name]`, `endkey=[name, {}]`, `include_docs=true`, and
+   `limit=VIEW_PAGE_SIZE`, paging until the flight is exhausted. Do not
+   use `endkey=[name + "\\ufff0"]`: it also selects every later flight
+   whose name starts with `name`.
 
 No `waitlist_counts`, `waitlist_veterans_active`, `waitlist_guardians`,
 `flight_assignment`, `flight_status_counts`, `_find`, or
