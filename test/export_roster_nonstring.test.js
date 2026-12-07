@@ -324,7 +324,7 @@ describe('non-string flight roster fields', () => {
                     { flightName: FLIGHT, filter: 'Veterans' },
                     rows,
                     'FlightInfo.csv',
-                    ['Goodrow', 'Infantry'],
+                    ['Goodrow', GOOD_ACTIVITY_CSV],
                     ['Badactor']
                 );
             });

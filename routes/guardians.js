@@ -402,7 +402,9 @@ export async function updateGuardian(req, res) {
         updatedGuardian.validate();
         
         // Handle veteran pairing changes (only after validation succeeds)
-        const currentPairings = currentGuardian.veteran.pairings;
+        const currentPairings = Array.isArray(currentGuardian.veteran.pairings)
+            ? currentGuardian.veteran.pairings.filter((pairing) => pairing && typeof pairing === 'object')
+            : [];
         const newPairings = updatedGuardian.veteran.pairings;
         
         // Extract IDs for comparison
