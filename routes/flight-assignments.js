@@ -358,20 +358,19 @@ export async function addVeteransToFlight(req, res) {
         const veteransToAdd = [...waitlistData.rows];
 
         // Build a map of groups from the selected veterans
-        const groupMap = {};
+        const groupMap = new Map();
         for (const row of waitlistData.rows) {
             const group = row.value;
-            if (group && group.length > 0) {
-                if (!groupMap[group]) {
-                    groupMap[group] = [];
+            if (typeof group === 'string' && group.length > 0) {
+                if (!groupMap.has(group)) {
+                    groupMap.set(group, []);
                 }
-                groupMap[group].push(row.id);
+                groupMap.get(group).push(row.id);
             }
         }
 
         // If there are groups, query for other group members not already selected
-        const groupCount = Object.keys(groupMap).length;
-        if (groupCount > 0) {
+        if (groupMap.size > 0) {
             const groupsUrl = `${dbUrl}/${dbName}/_design/basic/_view/waitlist_veteran_groups?` +
                 `descending=false&include_docs=true`;
 
@@ -388,9 +387,9 @@ export async function addVeteransToFlight(req, res) {
                     const groupName = row.key;
 
                     // Check if this group is one being added
-                    if (groupMap[groupName]) {
+                    const existingIds = groupMap.get(groupName);
+                    if (existingIds) {
                         const groupVetId = row.id;
-                        const existingIds = groupMap[groupName];
 
                         // Check if this group member is already being added
                         if (!existingIds.includes(groupVetId)) {
@@ -416,8 +415,8 @@ export async function addVeteransToFlight(req, res) {
         const processedGuardians = new Set();
 
         for (const row of veteransToAdd) {
-            const vetDoc = row.doc;
-            if (!vetDoc) continue;
+            if (!row.doc) continue;
+            const vetDoc = structuredClone(row.doc);
 
             try {
                 assignVeteranToFlight(vetDoc, flightName, userName, timestamp);
