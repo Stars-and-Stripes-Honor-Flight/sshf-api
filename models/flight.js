@@ -3,6 +3,9 @@ import { trimStringValues } from '../utils/trim_strings.js';
 const STOP_LABEL_PATTERN = /^[A-Za-z0-9 ./&'-]+$/;
 const MAX_STOP_LABELS = 10;
 const MAX_STOP_LABEL_LENGTH = 16;
+// Person documents use flight.id "None" for "not on a flight", and views such
+// as flight_pairings key unassigned people under it.
+export const UNASSIGNED_FLIGHT_NAME = 'None';
 
 function defaultStops() {
     return { alpha: [], bravo: [] };
@@ -76,6 +79,8 @@ export class Flight {
         // Name validation - required and non-empty
         if (!this.name || typeof this.name !== 'string' || this.name.trim().length === 0) {
             errors.push('Name is required and must be a non-empty string');
+        } else if (this.name.trim() === UNASSIGNED_FLIGHT_NAME) {
+            errors.push(`Name ${UNASSIGNED_FLIGHT_NAME} is reserved for people not assigned to a flight`);
         }
 
         // Flight date validation - required and format YYYY-MM-DD

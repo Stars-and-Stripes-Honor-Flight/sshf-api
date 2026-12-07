@@ -386,6 +386,21 @@ describe('Flights Route Handlers', () => {
             expect(res.json.firstCall.args[0].error).to.include('Name is required');
         });
 
+        it('should reject the reserved flight name None before any database write', async () => {
+            req.body = {
+                type: 'Flight',
+                name: 'None',
+                flight_date: '2026-01-15',
+                capacity: 20
+            };
+
+            await createFlight(req, res);
+
+            expect(res.status.calledWith(400)).to.be.true;
+            expect(res.json.firstCall.args[0].error).to.include('Name None is reserved');
+            expect(global.fetch.called).to.be.false;
+        });
+
         it('should handle validation errors - invalid flight_date format', async () => {
             req.body = {
                 type: 'Flight',
@@ -615,6 +630,17 @@ describe('Flights Route Handlers', () => {
 
             expect(res.status.calledWith(400)).to.be.true;
             expect(res.json.firstCall.args[0].error).to.include('Validation failed');
+        });
+
+        it('should reject renaming a flight to the reserved name None without saving', async () => {
+            req.body.name = 'None';
+
+            await updateFlight(req, res);
+
+            expect(res.status.calledWith(400)).to.be.true;
+            expect(res.json.firstCall.args[0].error).to.include('Name None is reserved');
+            expect(global.fetch.calledOnce).to.be.true;
+            expect(global.fetch.firstCall.args[1]?.method).to.not.equal('PUT');
         });
 
         it('should reject design document IDs', async () => {
