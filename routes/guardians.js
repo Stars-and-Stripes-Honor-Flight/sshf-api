@@ -313,13 +313,13 @@ async function updateVeteranGuardianReference(veteranId, guardianId, guardianNam
  *             $ref: '#/components/schemas/Guardian'
  *     responses:
  *       200:
- *         description: Guardian record updated successfully. When veteran.pairings array is modified, the affected veteran records are automatically updated to reflect the pairing changes. History entries are added to both guardian and veteran records. One save may add or remove at most 100 veteran pairings in total (repeated ids count once per entry).
+ *         description: Guardian record updated successfully. When veteran.pairings array is modified, the affected veteran records are automatically updated to reflect the pairing changes. History entries are added to both guardian and veteran records. One save may add or remove at most 10 veteran pairings in total (repeated ids count once per entry).
  *         content:
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/Guardian'
  *       400:
- *         description: Invalid document id, invalid guardian data, document is not a guardian record, or the save would add or remove more than 100 veteran pairings ("A guardian save may add or remove at most 100 veteran pairings"). No veteran or guardian record is written when the pairing limit is exceeded.
+ *         description: Invalid document id, invalid guardian data, document is not a guardian record, or the save would add or remove more than 10 veteran pairings ("A guardian save may add or remove at most 10 veteran pairings"). No veteran or guardian record is written when the pairing limit is exceeded.
  *         content:
  *           application/json:
  *             schema:

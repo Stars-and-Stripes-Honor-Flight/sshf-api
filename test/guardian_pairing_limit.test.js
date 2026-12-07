@@ -4,11 +4,10 @@
  * PUT /guardians/:id compares veteran.pairings with the stored list and, for
  * every added or removed id, reads that veteran and writes a new guardian
  * pointer. Guardian.validate() only requires each entry to have an id and a
- * name. addVeteransToFlight already rejects veteranCount above 100
- * (routes/flight-assignments.js). One guardian save must reject when the
- * number of distinct pairing adds plus distinct pairing removals is greater
- * than that same ceiling, and it must do so before any veteran read or write
- * and before the guardian document itself is saved.
+ * name. One guardian save must reject when the number of pairing adds plus
+ * pairing removals is greater than 10 (MAX_PAIRING_CHANGES_PER_SAVE), and it
+ * must do so before any veteran read or write and before the guardian document
+ * itself is saved.
  *
  * The handler builds the add and remove lists with a filter, then loops once
  * per remaining entry. Repeated ids are not collapsed, so each copy performs
@@ -26,8 +25,8 @@ import { app } from '../index.js';
 import { updateGuardian } from '../routes/guardians.js';
 import { permissionsForRoles } from '../utils/permissions.js';
 
-const PAIRING_CHANGE_LIMIT = 100;
-const LIMIT_ERROR = 'A guardian save may add or remove at most 100 veteran pairings';
+const PAIRING_CHANGE_LIMIT = 10;
+const LIMIT_ERROR = 'A guardian save may add or remove at most 10 veteran pairings';
 const GUARDIAN_ID = 'guardian-under-test';
 const PRIOR_GUARDIAN_ID = 'prior-guardian';
 const JSON_BODY_LIMIT = 102400;
@@ -333,7 +332,7 @@ describe('guardian pairing change ceiling', () => {
         expectRequestRejectedBeforeSync(calls);
     });
 
-    it('rejects 101 pairing adds from a records:write caller before any veteran or guardian write', async () => {
+    it('rejects 11 pairing adds from a records:write caller before any veteran or guardian write', async () => {
         const calls = installFetch([]);
         const added = pairingList(0, PAIRING_CHANGE_LIMIT + 1);
         const response = await withSignedInWriter(writer, (port) => (
@@ -357,7 +356,7 @@ describe('guardian pairing change ceiling', () => {
         expect(response.body).to.deep.equal({ error: LIMIT_ERROR });
     }).timeout(15000);
 
-    it('rejects 101 pairing removals before clearing any veteran guardian pointer', async () => {
+    it('rejects 11 pairing removals before clearing any veteran guardian pointer', async () => {
         const stored = pairingList(0, PAIRING_CHANGE_LIMIT + 1);
         const calls = installFetch(stored);
         const response = await withSignedInWriter(writer, (port) => (
@@ -368,18 +367,18 @@ describe('guardian pairing change ceiling', () => {
         expect(response.body).to.deep.equal({ error: LIMIT_ERROR });
     });
 
-    it('rejects a mix of 51 removals and 50 adds before either sync starts', async () => {
-        const stored = pairingList(0, 51);
+    it('rejects a mix of 6 removals and 5 adds before either sync starts', async () => {
+        const stored = pairingList(0, 6);
         const calls = installFetch(stored);
         const response = await withSignedInWriter(writer, (port) => (
-            putJson(port, GUARDIAN_ID, requestBody(pairingList(1000, 50)))
+            putJson(port, GUARDIAN_ID, requestBody(pairingList(1000, 5)))
         ));
         expectRequestRejectedBeforeSync(calls);
         expect(response.status).to.equal(400);
         expect(response.body).to.deep.equal({ error: LIMIT_ERROR });
     });
 
-    it('still reassigns every veteran when a save adds exactly 100 pairings', async () => {
+    it('still reassigns every veteran when a save adds exactly 10 pairings', async () => {
         const calls = installFetch([]);
         const added = pairingList(0, PAIRING_CHANGE_LIMIT);
         const response = await withSignedInWriter(writer, (port) => (
@@ -402,7 +401,7 @@ describe('guardian pairing change ceiling', () => {
         expect(guardianWrites(calls)).to.have.length(1);
     }).timeout(15000);
 
-    it('still clears every veteran when a save removes exactly 100 pairings', async () => {
+    it('still clears every veteran when a save removes exactly 10 pairings', async () => {
         const stored = pairingList(0, PAIRING_CHANGE_LIMIT);
         const calls = installFetch(stored);
         const response = await withSignedInWriter(writer, (port) => (
@@ -431,7 +430,7 @@ describe('guardian pairing change ceiling', () => {
         expect(guardianWrites(calls)).to.have.length(1);
     });
 
-    it('rejects 101 copies of one new veteran before rewriting that veteran once per copy', async () => {
+    it('rejects 11 copies of one new veteran before rewriting that veteran once per copy', async () => {
         const calls = installFetch([]);
         const only = { id: veteranId(1), name: 'Pat Veteran' };
         const response = await withSignedInWriter(writer, (port) => (
