@@ -1,16 +1,12 @@
 /**
- * GET /search/catalog contract (issue #172, tests only).
+ * GET /search/catalog contract (issues #172, #211).
  *
- * models/search_catalog.js is not implemented yet. These tests describe the
- * catalog the route will return:
+ * models/search_catalog.js exports:
  * - buildSearchCatalog(options?) -> { version, operatorsByType, fields }
  * - options.metadata merges over the built-in metadata table by field path
  *   before the catalog is built and hashed (version drift hook)
  *
- * Enum lists are the exported constants Decision 2 pulls out of validate().
- * Names are pinned here because the plan does not name them. validate() and
- * the catalog must share the same arrays. app_date is date or text until the
- * dev-data check in Decision 5; these tests do not choose which.
+ * Enum lists are exported constants shared by validate() and the catalog.
  */
 import { createHash } from 'node:crypto';
 import { expect } from 'chai';
@@ -162,10 +158,6 @@ function catalogHash(catalog) {
     return createHash('sha256').update(JSON.stringify(canonicalJson(payload))).digest('hex');
 }
 
-function person(Model, data) {
-    return JSON.parse(JSON.stringify(new Model(data)));
-}
-
 function validVeteranData() {
     return {
         type: 'Veteran',
@@ -286,6 +278,8 @@ describe('search catalog', () => {
             for (const [name, expected] of Object.entries(SHARED_EXPORTS)) {
                 expectExport(veteranModule, 'veteran.js', name, [...expected]);
                 expectExport(guardianModule, 'guardian.js', name, [...expected]);
+                expect(guardianModule[name], `guardian.js re-exports ${name} from veteran.js`)
+                    .to.equal(veteranModule[name]);
             }
         });
 
@@ -695,6 +689,24 @@ describe('search catalog', () => {
             expect(fieldByPath(result, 'guardian.name').recordTypes).to.deep.equal(['Veteran']);
             expect(fieldByPath(result, 'veteran.pairings.id').recordTypes).to.deep.equal(['Guardian']);
             expect(fieldByPath(result, 'veteran.pairings.name').recordTypes).to.deep.equal(['Guardian']);
+            expect(fieldByPath(result, 'guardian.id').label).to.equal('Paired guardian ID');
+            expect(fieldByPath(result, 'guardian.name').label).to.equal('Paired guardian name');
+        });
+
+        it('memoizes and freezes the default catalog while still honoring metadata overrides', () => {
+            const first = buildSearchCatalog();
+            const second = buildSearchCatalog();
+            expect(second).to.equal(first);
+            expect(Object.isFrozen(first)).to.equal(true);
+            expect(Object.isFrozen(first.fields)).to.equal(true);
+            expect(Object.isFrozen(first.fields[0])).to.equal(true);
+
+            const overridden = buildSearchCatalog({
+                metadata: { 'address.city': { label: 'Township' } }
+            });
+            expect(overridden).to.not.equal(first);
+            expect(fieldByPath(first, 'address.city').label).to.equal('City');
+            expect(fieldByPath(overridden, 'address.city').label).to.equal('Township');
         });
     });
 });

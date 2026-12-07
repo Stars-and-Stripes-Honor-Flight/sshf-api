@@ -1,12 +1,11 @@
 /**
- * GET /search/catalog and POST /search/structured route contract (issue #172).
+ * GET /search/catalog and POST /search/structured route contract (issues #172, #211).
  *
- * routes/search-structured.js is not implemented yet. It exports
- * getSearchCatalog and postStructuredSearch. POST runs a Mango _find through
- * dbFetch and shapes rows like GET /search plus id, nickname, and a color bus
- * label. There is no href. CouchDB warning is not echoed. bookmark is null
- * unless the page is full and Couch returned a non-empty bookmark other than
- * "nil".
+ * routes/search-structured.js exports getSearchCatalog and postStructuredSearch.
+ * POST runs a Mango _find through dbFetch and shapes rows like GET /search plus
+ * id, nickname, and a color bus label. There is no href. CouchDB warning is not
+ * echoed. bookmark is null unless the page is full and Couch returned a
+ * non-empty bookmark other than "nil".
  */
 import { expect } from 'chai';
 import sinon from 'sinon';
@@ -315,6 +314,63 @@ describe('Structured search routes', () => {
             await postStructuredSearch(createReq({}), session, sinon.spy());
             expect(session.status.calledWith(503)).to.equal(true);
             expect(jsonBody(session).error).to.include('Database session could not be established');
+        });
+
+        it('handles non-JSON upstream error bodies safely without leaking parse errors', async () => {
+            const { postStructuredSearch } = await loadHandlers();
+
+            global.fetch = sinon.stub().resolves({
+                ok: false,
+                status: 502,
+                json: async () => {
+                    throw new SyntaxError('Unexpected token < in JSON');
+                }
+            });
+            const gatewayErr = createRes();
+            await postStructuredSearch(createReq({}), gatewayErr, sinon.spy());
+            expect(gatewayErr.status.calledWith(500)).to.equal(true);
+            expect(jsonBody(gatewayErr).error).to.equal('Database error');
+
+            sinon.restore();
+            global.fetch = sinon.stub().resolves({
+                ok: false,
+                status: 400,
+                json: async () => {
+                    throw new SyntaxError('Unexpected token < in JSON');
+                }
+            });
+            const badReq = createRes();
+            await postStructuredSearch(createReq({}), badReq, sinon.spy());
+            expect(badReq.status.calledWith(400)).to.equal(true);
+            expect(jsonBody(badReq).error).to.equal('Invalid query');
+        });
+
+        it('handles null guardian pairing entries and projects only the 15 row fields', async () => {
+            const { postStructuredSearch } = await loadHandlers();
+            stubCouch(200, {
+                docs: [
+                    {
+                        _id: 'grd-null-pair',
+                        type: 'Guardian',
+                        name: { first: 'Alex', last: 'Example' },
+                        address: { city: 'Town', state: 'WI' },
+                        veteran: { pairings: [null] }
+                    }
+                ],
+                bookmark: 'nil'
+            });
+            const res = createRes();
+            await postStructuredSearch(createReq({}), res, sinon.spy());
+
+            const posted = sentBody();
+            expect(posted.fields).to.have.length(15);
+            expect(posted.fields).to.not.include('medical.limitations');
+            expect(posted.fields).to.not.include('veteran.pairings.id');
+
+            const body = jsonBody(res);
+            expect(body.rows).to.have.length(1);
+            expect(body.rows[0].pairing).to.equal('None');
+            expect(body.rows[0].pairingId).to.equal('');
         });
     });
 
