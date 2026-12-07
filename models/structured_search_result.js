@@ -28,8 +28,8 @@ export function shapeStructuredSearchRow(doc) {
         pairing = 'None';
         const pairings = doc.veteran?.pairings;
         if (Array.isArray(pairings) && pairings.length > 0) {
-            pairing = pairings[0].name || 'None';
-            pairingId = pairings[0].id || '';
+            pairing = pairings[0]?.name || 'None';
+            pairingId = pairings[0]?.id || '';
         }
     }
 

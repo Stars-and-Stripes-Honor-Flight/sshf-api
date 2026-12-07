@@ -1,7 +1,17 @@
 /**
- * CSV export formatters (issue #166). Output matches the former CouchDB list functions
- * byte-for-byte; parity is enforced in test/export_csv.test.js.
+ * CSV export formatters (issue #166). Output preserves parity with the former
+ * CouchDB list functions for ordinary text while escaping embedded double
+ * quotes (RFC 4180) and neutralizing spreadsheet formula prefixes (=, +, -, @)
+ * with a leading single quote.
  */
+
+const FORMULA_PREFIX_RE = /^[=+\-@]/;
+
+function sanitizeCsvText(text) {
+    const trimmed = text.trim();
+    const neutralized = FORMULA_PREFIX_RE.test(trimmed) ? `'${trimmed}` : trimmed;
+    return neutralized.replace(/"/g, '""');
+}
 
 function formatBus(bus) {
     return String(bus).replace('Alpha', 'Alpha ').replace('Bravo', 'Bravo ');
@@ -24,7 +34,7 @@ function appendCsvRow(result, parts) {
         const value = result[key];
         if (value) {
             if (value.length > 0) {
-                parts.push('"', value.toString().trim(), '"');
+                parts.push('"', sanitizeCsvText(value.toString()), '"');
             } else if (!Number.isNaN(value)) {
                 parts.push(value.toString().trim());
             }
@@ -36,7 +46,7 @@ function appendCsvRow(result, parts) {
 
 function appendCsvHeader(result, parts) {
     for (const key in result) {
-        parts.push('"', key, '",');
+        parts.push('"', sanitizeCsvText(key), '",');
     }
     parts.push('\n');
 }
