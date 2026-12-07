@@ -370,6 +370,11 @@ export class Veteran {
             errors.push('Invalid flight status');
         }
 
+        // Flight group is indexed by waitlist_veteran_groups and sorted as text
+        if (typeof this.flight.group !== 'string') {
+            errors.push('Flight group must be a string');
+        }
+
         // Flight bus validation
         if (this.flight.bus && !FLIGHT_BUSES.includes(this.flight.bus)) {
             errors.push('Invalid bus assignment');
