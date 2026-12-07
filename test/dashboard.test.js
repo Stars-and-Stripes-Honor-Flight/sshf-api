@@ -17,6 +17,7 @@
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { VET_TYPES } from '../models/veteran.js';
+import { VIEW_PAGE_SIZE } from '../utils/exact_view.js';
 
 const modelModule = await loadOptional('../models/dashboard.js', 'models/dashboard.js is not implemented');
 const routeModule = await loadOptional('../routes/dashboard.js', 'routes/dashboard.js is not implemented');
@@ -606,7 +607,8 @@ describe('GET /dashboard', () => {
         expect(flightsUrl).to.include('descending=true');
         const past = new URL(pastUrl);
         expect(JSON.parse(past.searchParams.get('startkey'))).to.deep.equal([PAST_NAME]);
-        expect(JSON.parse(past.searchParams.get('endkey'))).to.deep.equal([`${PAST_NAME}\ufff0`]);
+        expect(JSON.parse(past.searchParams.get('endkey'))).to.deep.equal([PAST_NAME, {}]);
+        expect(past.searchParams.get('limit')).to.equal(String(VIEW_PAGE_SIZE));
         expect(past.searchParams.get('include_docs')).to.equal('true');
         expect(hrefs.some((href) => href.includes(encodeURIComponent('SSHF-Test-2024')))).to.equal(false);
     });
