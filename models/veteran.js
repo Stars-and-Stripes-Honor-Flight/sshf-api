@@ -34,6 +34,11 @@ export const FOOD_RESTRICTIONS = Object.freeze(['None', 'Gluten Free', 'Vegetari
 export const ROOM_TYPES = Object.freeze(['None', 'Double', 'Single']);
 export const SERVICE_BRANCHES = Object.freeze(['Unknown', 'Army', 'Air Force', 'Navy', 'Marines', 'Coast Guard']);
 export const MEDIA_PERMISSIONS = Object.freeze(['Yes', 'No', 'Unknown']);
+/**
+ * Group names are used as lookup keys when veterans are added to a flight,
+ * so names that collide with Object.prototype members are rejected.
+ */
+export const RESERVED_FLIGHT_GROUP_NAMES = Object.freeze(Object.getOwnPropertyNames(Object.prototype));
 export const HOW_HEARD_ABOUT = Object.freeze([
     'Unknown', 'VA or vet org', 'radio segment', 'tv interview or segment',
     'school or community event', 'an SSHF event or fundraiser',
@@ -373,6 +378,8 @@ export class Veteran {
         // Flight group is indexed by waitlist_veteran_groups and sorted as text
         if (typeof this.flight.group !== 'string') {
             errors.push('Flight group must be a string');
+        } else if (RESERVED_FLIGHT_GROUP_NAMES.includes(this.flight.group.trim())) {
+            errors.push(`Flight group cannot be ${this.flight.group.trim()}`);
         }
 
         // Flight bus validation
