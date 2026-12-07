@@ -1,0 +1,111 @@
+type: object
+required:
+  - generated_at
+  - waitlist
+  - flights
+properties:
+  generated_at:
+    type: string
+    format: date-time
+    description: Time this payload was built on the API instance
+  waitlist:
+    type: object
+    required:
+      - veterans
+    properties:
+      veterans:
+        type: object
+        description: Veteran waitlist counts keyed by stored vet_type
+        additionalProperties:
+          type: integer
+          minimum: 0
+  flights:
+    type: array
+    items:
+      type: object
+      required:
+        - id
+        - name
+        - flight_date
+        - capacity
+        - available_seats
+        - veterans
+        - guardians
+        - crew
+      properties:
+        id:
+          type: string
+          description: Flight document ID
+        name:
+          type: string
+          description: Flight name
+        flight_date:
+          type: string
+          format: date
+          description: Flight date in YYYY-MM-DD format
+        capacity:
+          type: integer
+          description: Flight capacity
+        available_seats:
+          type: integer
+          description: Capacity minus assigned veterans, guardians, and crew
+        veterans:
+          type: object
+          required:
+            - assigned
+            - confirmed
+            - seated
+            - mail_received
+          properties:
+            assigned:
+              type: integer
+              minimum: 0
+            confirmed:
+              type: integer
+              minimum: 0
+            seated:
+              type: integer
+              minimum: 0
+            mail_received:
+              type: integer
+              minimum: 0
+        guardians:
+          type: object
+          required:
+            - assigned
+            - confirmed
+            - seated
+            - training_complete
+          properties:
+            assigned:
+              type: integer
+              minimum: 0
+            confirmed:
+              type: integer
+              minimum: 0
+            seated:
+              type: integer
+              minimum: 0
+            training_complete:
+              type: integer
+              minimum: 0
+        crew:
+          type: object
+          required:
+            - assigned
+            - confirmed
+            - seated
+            - training_complete
+          properties:
+            assigned:
+              type: integer
+              minimum: 0
+            confirmed:
+              type: integer
+              minimum: 0
+            seated:
+              type: integer
+              minimum: 0
+            training_complete:
+              type: integer
+              minimum: 0

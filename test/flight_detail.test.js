@@ -954,6 +954,352 @@ describe('Flight Detail Models', () => {
             });
         });
 
+        // stats.byType (issue #176, owner decision 2026-12-04).
+        // buses, tours, and flight keep today's totals. byType repeats those keys.
+        // Each value always has Veteran, Guardian, Crew, and Other, including 0.
+        // Crew is a Guardian with a non-empty crew.crew_position string (no trim),
+        // the same rule as the dashboard. Any other type is Other.
+        // A person id counts once per bus; the first row's category wins.
+        // flight excludes nofly. The four categories sum to the combined total.
+        // calculateStats fills byType. toJSON includes it after that. A
+        // FlightDetailStats that has not been calculated keeps the existing
+        // toJSON keys: buses, tours, and flight.
+        describe('calculateStats byType', () => {
+            const CATEGORIES = ['Veteran', 'Guardian', 'Crew', 'Other'];
+            const TOUR_KEYS = ['Alpha', 'Bravo', 'None'];
+
+            function detailPerson(fields) {
+                const data = {
+                    type: fields.type,
+                    id: fields.id,
+                    bus: fields.bus
+                };
+                if (Object.prototype.hasOwnProperty.call(fields, 'nofly')) {
+                    data.nofly = fields.nofly;
+                }
+                if (Object.prototype.hasOwnProperty.call(fields, 'crew')) {
+                    data.crew = fields.crew;
+                }
+                return new FlightDetailPerson(data);
+            }
+
+            function resultWithPeople(people) {
+                const result = new FlightDetailResult({ flight: { capacity: 100 } });
+                const pair = new FlightDetailPair();
+                for (const person of people) {
+                    pair.addPerson(person);
+                }
+                result.pairs = [pair];
+                return result;
+            }
+
+            function resultWithPairs(pairPeople) {
+                const result = new FlightDetailResult({ flight: { capacity: 100 } });
+                result.pairs = pairPeople.map((people) => {
+                    const pair = new FlightDetailPair();
+                    for (const person of people) {
+                        pair.addPerson(person);
+                    }
+                    return pair;
+                });
+                return result;
+            }
+
+            function categoryCount(stats, scope, key) {
+                expect(stats.byType, 'stats.byType').to.be.an('object');
+                expect(stats.byType[scope], `stats.byType.${scope}`).to.be.an('object');
+                return stats.byType[scope][key];
+            }
+
+            function expectCategories(actual, counts, label) {
+                expect(actual, label).to.deep.equal({
+                    Veteran: counts.Veteran,
+                    Guardian: counts.Guardian,
+                    Crew: counts.Crew,
+                    Other: counts.Other
+                });
+            }
+
+            function expectZeroCategories(actual, label) {
+                expectCategories(actual, { Veteran: 0, Guardian: 0, Crew: 0, Other: 0 }, label);
+            }
+
+            function expectCategorySumsEqualTotals(stats) {
+                expect(stats.byType, 'stats.byType').to.be.an('object');
+                const scopes = {
+                    buses: VALID_BUSES,
+                    tours: TOUR_KEYS,
+                    flight: TOUR_KEYS
+                };
+                for (const [scope, keys] of Object.entries(scopes)) {
+                    expect(stats.byType[scope], `stats.byType.${scope}`).to.be.an('object');
+                    for (const key of keys) {
+                        const label = `stats.byType.${scope}.${key}`;
+                        const counts = stats.byType[scope][key];
+                        expect(counts, label).to.be.an('object');
+                        expect(counts, label).to.have.all.keys(CATEGORIES);
+                        const sum = CATEGORIES.reduce((total, category) => total + counts[category], 0);
+                        expect(sum, `${scope}.${key} category sum`).to.equal(stats[scope][key]);
+                    }
+                }
+            }
+
+            it('should count veterans, guardians, crew, and other without changing combined totals', () => {
+                const result = resultWithPeople([
+                    detailPerson({ type: 'Veteran', id: 'v-a1', bus: 'Alpha1' }),
+                    detailPerson({ type: 'Guardian', id: 'g-a1', bus: 'Alpha1', crew: { crew_position: '', comms_username: '' } }),
+                    detailPerson({ type: 'Guardian', id: 'c-a1', bus: 'Alpha1', crew: { crew_position: 'Medical Team', comms_username: 'crew-a1' } }),
+                    detailPerson({ type: 'Staff', id: 'o-a1', bus: 'Alpha1' }),
+                    detailPerson({ type: 'Veteran', id: 'v-a3', bus: 'Alpha3', nofly: true }),
+                    detailPerson({ type: 'Guardian', id: 'g-b2', bus: 'Bravo2' }),
+                    detailPerson({ type: 'Guardian', id: 'c-b2', bus: 'Bravo2', nofly: 'nofly', crew: { crew_position: 'Medical Team', comms_username: 'crew-b2' } }),
+                    detailPerson({ type: 'Veteran', id: 'v-none', bus: 'None' })
+                ]);
+
+                result.calculateStats();
+
+                expect(result.stats.buses.Alpha1).to.equal(4);
+                expect(result.stats.buses.Alpha3).to.equal(1);
+                expect(result.stats.buses.Bravo2).to.equal(2);
+                expect(result.stats.buses.None).to.equal(1);
+                expect(result.stats.buses.Alpha2).to.equal(0);
+                expect(result.stats.tours.Alpha).to.equal(5);
+                expect(result.stats.tours.Bravo).to.equal(2);
+                expect(result.stats.tours.None).to.equal(1);
+                expect(result.stats.flight.Alpha).to.equal(4);
+                expect(result.stats.flight.Bravo).to.equal(1);
+                expect(result.stats.flight.None).to.equal(1);
+
+                expectCategories(categoryCount(result.stats, 'buses', 'Alpha1'), { Veteran: 1, Guardian: 1, Crew: 1, Other: 1 }, 'buses.Alpha1');
+                expectCategories(categoryCount(result.stats, 'buses', 'Alpha3'), { Veteran: 1, Guardian: 0, Crew: 0, Other: 0 }, 'buses.Alpha3');
+                expectCategories(categoryCount(result.stats, 'buses', 'Bravo2'), { Veteran: 0, Guardian: 1, Crew: 1, Other: 0 }, 'buses.Bravo2');
+                expectCategories(categoryCount(result.stats, 'buses', 'None'), { Veteran: 1, Guardian: 0, Crew: 0, Other: 0 }, 'buses.None');
+                expectCategories(categoryCount(result.stats, 'tours', 'Alpha'), { Veteran: 2, Guardian: 1, Crew: 1, Other: 1 }, 'tours.Alpha');
+                expectCategories(categoryCount(result.stats, 'tours', 'Bravo'), { Veteran: 0, Guardian: 1, Crew: 1, Other: 0 }, 'tours.Bravo');
+                expectCategories(categoryCount(result.stats, 'tours', 'None'), { Veteran: 1, Guardian: 0, Crew: 0, Other: 0 }, 'tours.None');
+                expectCategories(categoryCount(result.stats, 'flight', 'Alpha'), { Veteran: 1, Guardian: 1, Crew: 1, Other: 1 }, 'flight.Alpha');
+                expectCategories(categoryCount(result.stats, 'flight', 'Bravo'), { Veteran: 0, Guardian: 1, Crew: 0, Other: 0 }, 'flight.Bravo');
+                expectCategories(categoryCount(result.stats, 'flight', 'None'), { Veteran: 1, Guardian: 0, Crew: 0, Other: 0 }, 'flight.None');
+            });
+
+            it('should count a guardian with a non-empty crew position as Crew', () => {
+                const result = resultWithPeople([
+                    detailPerson({ type: 'Guardian', id: 'g-empty', bus: 'Alpha5', crew: { crew_position: '', comms_username: '' } }),
+                    detailPerson({ type: 'Guardian', id: 'g-missing', bus: 'Alpha5' }),
+                    detailPerson({ type: 'Guardian', id: 'g-null', bus: 'Alpha5', crew: null }),
+                    detailPerson({ type: 'Guardian', id: 'g-space', bus: 'Alpha5', crew: { crew_position: ' ', comms_username: '' } }),
+                    detailPerson({ type: 'Guardian', id: 'g-legacy', bus: 'Alpha5', crew: { crew_position: 'Medical Lead', comms_username: 'legacy-1' } }),
+                    detailPerson({ type: 'Guardian', id: 'g-team', bus: 'Alpha5', crew: { crew_position: 'Medical Team', comms_username: 'team-1' } }),
+                    detailPerson({ type: 'Veteran', id: 'v-crew', bus: 'Alpha5', crew: { crew_position: 'PR', comms_username: 'radio-1' } }),
+                    detailPerson({ type: 'Guardian', id: 'g-number', bus: 'Alpha5', crew: { crew_position: 1, comms_username: '' } })
+                ]);
+
+                result.calculateStats();
+
+                expect(result.stats.buses.Alpha5).to.equal(8);
+                expect(result.stats.tours.Alpha).to.equal(8);
+                expect(result.stats.flight.Alpha).to.equal(8);
+                expectCategories(categoryCount(result.stats, 'buses', 'Alpha5'), { Veteran: 1, Guardian: 4, Crew: 3, Other: 0 }, 'buses.Alpha5');
+                expectCategories(categoryCount(result.stats, 'tours', 'Alpha'), { Veteran: 1, Guardian: 4, Crew: 3, Other: 0 }, 'tours.Alpha');
+                expectCategories(categoryCount(result.stats, 'flight', 'Alpha'), { Veteran: 1, Guardian: 4, Crew: 3, Other: 0 }, 'flight.Alpha');
+            });
+
+            it('should count types other than Veteran or Guardian as Other', () => {
+                const result = resultWithPeople([
+                    detailPerson({ type: '', id: 'blank-type', bus: 'Bravo4' }),
+                    detailPerson({ type: 'Staff', id: 'staff-1', bus: 'Bravo4' }),
+                    detailPerson({ type: 'veteran', id: 'lower-vet', bus: 'Bravo4' }),
+                    detailPerson({ type: 'Crew', id: 'fake-crew', bus: 'Bravo4' }),
+                    detailPerson({ type: 'Guardian', id: 'g-keep', bus: 'Bravo4', crew: { crew_position: '', comms_username: '' } })
+                ]);
+
+                result.calculateStats();
+
+                expect(result.stats.buses.Bravo4).to.equal(5);
+                expect(result.stats.tours.Bravo).to.equal(5);
+                expect(result.stats.flight.Bravo).to.equal(5);
+                expectCategories(categoryCount(result.stats, 'buses', 'Bravo4'), { Veteran: 0, Guardian: 1, Crew: 0, Other: 4 }, 'buses.Bravo4');
+                expectCategories(categoryCount(result.stats, 'tours', 'Bravo'), { Veteran: 0, Guardian: 1, Crew: 0, Other: 4 }, 'tours.Bravo');
+                expectCategories(categoryCount(result.stats, 'flight', 'Bravo'), { Veteran: 0, Guardian: 1, Crew: 0, Other: 4 }, 'flight.Bravo');
+            });
+
+            it('should count a repeated person id once per bus and keep the first category', () => {
+                const result = resultWithPairs([
+                    [detailPerson({ type: 'Veteran', id: 'dup-1', bus: 'Alpha1' })],
+                    [detailPerson({
+                        type: 'Guardian',
+                        id: 'dup-1',
+                        bus: 'Alpha1',
+                        crew: { crew_position: 'PR', comms_username: 'radio-1' }
+                    })]
+                ]);
+
+                result.calculateStats();
+
+                expect(result.stats.buses.Alpha1).to.equal(1);
+                expect(result.stats.tours.Alpha).to.equal(1);
+                expect(result.stats.flight.Alpha).to.equal(1);
+                expectCategories(categoryCount(result.stats, 'buses', 'Alpha1'), { Veteran: 1, Guardian: 0, Crew: 0, Other: 0 }, 'buses.Alpha1');
+                expectCategories(categoryCount(result.stats, 'tours', 'Alpha'), { Veteran: 1, Guardian: 0, Crew: 0, Other: 0 }, 'tours.Alpha');
+                expectCategories(categoryCount(result.stats, 'flight', 'Alpha'), { Veteran: 1, Guardian: 0, Crew: 0, Other: 0 }, 'flight.Alpha');
+            });
+
+            it('should count the same person id on two buses in each bus total', () => {
+                const result = resultWithPairs([
+                    [detailPerson({ type: 'Veteran', id: 'shared-1', bus: 'Alpha1' })],
+                    [detailPerson({ type: 'Veteran', id: 'shared-1', bus: 'Bravo1' })]
+                ]);
+
+                result.calculateStats();
+
+                expect(result.stats.buses.Alpha1).to.equal(1);
+                expect(result.stats.buses.Bravo1).to.equal(1);
+                expect(result.stats.tours.Alpha).to.equal(1);
+                expect(result.stats.tours.Bravo).to.equal(1);
+                expect(result.stats.flight.Alpha).to.equal(1);
+                expect(result.stats.flight.Bravo).to.equal(1);
+                expectCategories(categoryCount(result.stats, 'buses', 'Alpha1'), { Veteran: 1, Guardian: 0, Crew: 0, Other: 0 }, 'buses.Alpha1');
+                expectCategories(categoryCount(result.stats, 'buses', 'Bravo1'), { Veteran: 1, Guardian: 0, Crew: 0, Other: 0 }, 'buses.Bravo1');
+                expectCategories(categoryCount(result.stats, 'tours', 'Alpha'), { Veteran: 1, Guardian: 0, Crew: 0, Other: 0 }, 'tours.Alpha');
+                expectCategories(categoryCount(result.stats, 'tours', 'Bravo'), { Veteran: 1, Guardian: 0, Crew: 0, Other: 0 }, 'tours.Bravo');
+            });
+
+            it('should leave nofly people in bus and tour categories and drop them from flight', () => {
+                const result = resultWithPeople([
+                    detailPerson({ type: 'Veteran', id: 'v-fly', bus: 'Alpha2' }),
+                    detailPerson({ type: 'Veteran', id: 'v-nofly', bus: 'Alpha2', nofly: true }),
+                    detailPerson({ type: 'Guardian', id: 'c-nofly', bus: 'Alpha2', nofly: true, crew: { crew_position: 'Medical Team', comms_username: 'crew-nf' } }),
+                    detailPerson({ type: 'Staff', id: 'o-nofly', bus: 'Alpha2', nofly: 'nofly' })
+                ]);
+
+                result.calculateStats();
+
+                expect(result.stats.buses.Alpha2).to.equal(4);
+                expect(result.stats.tours.Alpha).to.equal(4);
+                expect(result.stats.flight.Alpha).to.equal(1);
+                expectCategories(categoryCount(result.stats, 'buses', 'Alpha2'), { Veteran: 2, Guardian: 0, Crew: 1, Other: 1 }, 'buses.Alpha2');
+                expectCategories(categoryCount(result.stats, 'tours', 'Alpha'), { Veteran: 2, Guardian: 0, Crew: 1, Other: 1 }, 'tours.Alpha');
+                expectCategories(categoryCount(result.stats, 'flight', 'Alpha'), { Veteran: 1, Guardian: 0, Crew: 0, Other: 0 }, 'flight.Alpha');
+            });
+
+            it('should include all four categories as zero when there are no pairs', () => {
+                const result = new FlightDetailResult({ flight: { capacity: 100 } });
+                result.pairs = [];
+
+                result.calculateStats();
+
+                expect(result.stats.buses.Alpha1).to.equal(0);
+                expect(result.stats.tours.Alpha).to.equal(0);
+                expect(result.stats.flight.None).to.equal(0);
+                expect(result.stats.byType, 'stats.byType').to.be.an('object');
+                for (const bus of VALID_BUSES) {
+                    expectZeroCategories(categoryCount(result.stats, 'buses', bus), `buses.${bus}`);
+                }
+                for (const tour of TOUR_KEYS) {
+                    expectZeroCategories(categoryCount(result.stats, 'tours', tour), `tours.${tour}`);
+                    expectZeroCategories(categoryCount(result.stats, 'flight', tour), `flight.${tour}`);
+                }
+            });
+
+            it('should keep unused categories and unused keys at zero', () => {
+                const result = resultWithPeople([
+                    detailPerson({ type: 'Veteran', id: 'v-only', bus: 'Alpha4' })
+                ]);
+
+                result.calculateStats();
+
+                expect(result.stats.buses.Alpha4).to.equal(1);
+                expect(result.stats.buses.Alpha1).to.equal(0);
+                expect(result.stats.tours.Alpha).to.equal(1);
+                expect(result.stats.tours.Bravo).to.equal(0);
+                expect(result.stats.flight.Alpha).to.equal(1);
+                expect(result.stats.flight.Bravo).to.equal(0);
+                expectCategories(categoryCount(result.stats, 'buses', 'Alpha4'), { Veteran: 1, Guardian: 0, Crew: 0, Other: 0 }, 'buses.Alpha4');
+                expectZeroCategories(categoryCount(result.stats, 'buses', 'Alpha1'), 'buses.Alpha1');
+                expectZeroCategories(categoryCount(result.stats, 'tours', 'Bravo'), 'tours.Bravo');
+                expectCategories(categoryCount(result.stats, 'flight', 'Alpha'), { Veteran: 1, Guardian: 0, Crew: 0, Other: 0 }, 'flight.Alpha');
+                expectZeroCategories(categoryCount(result.stats, 'flight', 'Bravo'), 'flight.Bravo');
+            });
+
+            it('should make each byType sum equal the combined total for that key', () => {
+                const result = resultWithPairs([
+                    [
+                        detailPerson({ type: 'Veteran', id: 's1', bus: 'Alpha1' }),
+                        detailPerson({ type: 'Veteran', id: 's1', bus: 'Alpha1' })
+                    ],
+                    [detailPerson({ type: 'Veteran', id: 's1', bus: 'Alpha2' })],
+                    [detailPerson({ type: 'Staff', id: 's2', bus: 'Bravo3', nofly: true })],
+                    [detailPerson({ type: 'Guardian', id: 's3', bus: 'Bravo3', crew: { crew_position: 'Tour Lead', comms_username: 'lead-1' } })],
+                    [detailPerson({ type: 'Guardian', id: 's4', bus: 'None', crew: { crew_position: '', comms_username: '' } })]
+                ]);
+
+                result.calculateStats();
+
+                expect(result.stats.buses.Alpha1).to.equal(1);
+                expect(result.stats.buses.Alpha2).to.equal(1);
+                expect(result.stats.buses.Bravo3).to.equal(2);
+                expect(result.stats.buses.None).to.equal(1);
+                expect(result.stats.tours.Alpha).to.equal(2);
+                expect(result.stats.tours.Bravo).to.equal(2);
+                expect(result.stats.tours.None).to.equal(1);
+                expect(result.stats.flight.Alpha).to.equal(2);
+                expect(result.stats.flight.Bravo).to.equal(1);
+                expect(result.stats.flight.None).to.equal(1);
+                expectCategorySumsEqualTotals(result.stats);
+            });
+
+            it('should copy byType from toJSON after calculateStats', () => {
+                const result = resultWithPeople([
+                    detailPerson({ type: 'Veteran', id: 'v-json', bus: 'Alpha1' })
+                ]);
+
+                result.calculateStats();
+                const json = result.toJSON();
+
+                expect(json.stats.buses.Alpha1).to.equal(1);
+                expectCategories(categoryCount(json.stats, 'buses', 'Alpha1'), { Veteran: 1, Guardian: 0, Crew: 0, Other: 0 }, 'json buses.Alpha1');
+                json.stats.byType.buses.Alpha1.Veteran = 999;
+                json.stats.buses.Alpha1 = 999;
+                expect(result.stats.buses.Alpha1).to.equal(1);
+                expect(result.stats.byType.buses.Alpha1.Veteran).to.equal(1);
+            });
+
+            it('should count crew from the guardian document, not the view value', () => {
+                const rows = [
+                    {
+                        key: ['SSHF-Test', 'v1', 0],
+                        value: { type: 'Veteran', id: 'v1', bus: 'Alpha1', pairing: 'g1' },
+                        doc: {}
+                    },
+                    {
+                        key: ['SSHF-Test', 'v1', 1],
+                        value: { type: 'Guardian', id: 'g1', bus: 'Alpha1', pairing: 'v1' },
+                        doc: { crew: { crew_position: 'Tour Lead', comms_username: 'lead-1' } }
+                    },
+                    {
+                        key: ['SSHF-Test', 'g2', 1],
+                        value: { type: 'Guardian', id: 'g2', bus: 'Alpha1', pairing: '' },
+                        doc: { crew: { crew_position: '', comms_username: '' } }
+                    }
+                ];
+                expect(rows.every((row) => !Object.prototype.hasOwnProperty.call(row.value, 'crew'))).to.equal(true);
+
+                const result = new FlightDetailResult({ flight: { capacity: 10 } });
+                result.pairs = FlightDetailResult.buildPairsFromViewResults(rows);
+                const crewPerson = result.pairs.flatMap((pair) => pair.people).find((person) => person.id === 'g1');
+                expect(crewPerson.crew).to.deep.equal({ crew_position: 'Tour Lead', comms_username: 'lead-1' });
+
+                result.calculateStats();
+
+                expect(result.stats.buses.Alpha1).to.equal(3);
+                expect(result.stats.tours.Alpha).to.equal(3);
+                expect(result.stats.flight.Alpha).to.equal(3);
+                expectCategories(categoryCount(result.stats, 'buses', 'Alpha1'), { Veteran: 1, Guardian: 1, Crew: 1, Other: 0 }, 'buses.Alpha1');
+                expectCategories(categoryCount(result.stats, 'tours', 'Alpha'), { Veteran: 1, Guardian: 1, Crew: 1, Other: 0 }, 'tours.Alpha');
+                expectCategories(categoryCount(result.stats, 'flight', 'Alpha'), { Veteran: 1, Guardian: 1, Crew: 1, Other: 0 }, 'flight.Alpha');
+            });
+        });
+
         describe('buildPairsFromViewResults', () => {
             it('should use guardian ID as pairId when veteran is paired', () => {
                 const rows = [

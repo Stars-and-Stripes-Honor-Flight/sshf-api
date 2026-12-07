@@ -138,7 +138,9 @@ async function viewCsvExport(req, res, options) {
  *     summary: Export flight roster data as CSV
  *     description: |
  *       Returns a flight roster CSV for the selected flight and optional role filter.
- *       The response is served as a downloadable CSV attachment.
+ *       The response is served as a downloadable CSV attachment. Text cells escape
+ *       embedded double quotes (RFC 4180) and prefix leading spreadsheet formula
+ *       characters (`=`, `+`, `-`, `@`) with a single quote.
  *     tags: [Exports]
  *     security:
  *       - GoogleAuth: []
@@ -217,7 +219,9 @@ export async function exportFlightCsv(req, res) {
  *   get:
  *     summary: Export call center follow-up list as CSV
  *     description: |
- *       Returns a call center follow-up CSV for the selected flight.
+ *       Returns a call center follow-up CSV for the selected flight. Text cells
+ *       escape embedded double quotes (RFC 4180) and prefix leading spreadsheet
+ *       formula characters (`=`, `+`, `-`, `@`) with a single quote.
  *     tags: [Exports]
  *     security:
  *       - GoogleAuth: []
@@ -285,6 +289,8 @@ export async function exportCallCenterFollowUpCsv(req, res) {
  *       Returns a tour lead CSV for the selected flight. flightName must equal
  *       the name of an existing flight exactly (after trimming); prefixes are
  *       not matched. Only people on that flight are read, in pages of 500 rows.
+ *       Text cells escape embedded double quotes (RFC 4180) and prefix leading
+ *       spreadsheet formula characters (`=`, `+`, `-`, `@`) with a single quote.
  *     tags: [Exports]
  *     security:
  *       - GoogleAuth: []
