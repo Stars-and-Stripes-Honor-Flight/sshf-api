@@ -1,4 +1,5 @@
 import { dbFetch, DatabaseSessionError, stableDatabaseError } from '../utils/db.js';
+import { readExactView, VIEW_PAGE_SIZE } from '../utils/exact_view.js';
 import {
     formatFlightCsv,
     formatCallCenterFollowupCsv,
@@ -41,6 +42,61 @@ async function getResponseErrorMessage(response, fallbackMessage) {
     }
 }
 
+function sendCsv(res, fileName, csv) {
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.send(csv);
+}
+
+function sendExportError(res, fileName, error) {
+    if (error instanceof DatabaseSessionError) {
+        console.error('Database session error:', error.message);
+        return res.status(503).json({ error: error.message });
+    }
+
+    console.error(`Error retrieving ${fileName} export:`, error);
+    return res.status(500).json({ error: error.message });
+}
+
+/**
+ * Return the stored name of the flight whose name equals flightName exactly,
+ * or null when no flight has that name. Reads the flights view (one small row
+ * per flight, no documents) in pages.
+ */
+async function findFlightName(req, flightName, fallbackErrorMessage) {
+    let startkey = null;
+    let startkeyDocId = null;
+
+    for (;;) {
+        const params = new URLSearchParams();
+        params.set('limit', String(VIEW_PAGE_SIZE));
+        if (startkey !== null) {
+            params.set('startkey', JSON.stringify(startkey));
+            params.set('startkey_docid', startkeyDocId);
+            params.set('skip', '1');
+        }
+
+        const response = await dbFetch(req, `${dbUrl}/${dbName}/_design/basic/_view/flights?${params.toString()}`);
+        if (!response.ok) {
+            const message = await getResponseErrorMessage(response, fallbackErrorMessage);
+            throw new Error(message);
+        }
+
+        const data = await response.json();
+        const page = Array.isArray(data?.rows) ? data.rows : [];
+        const match = page.find((row) => Array.isArray(row?.key) && row.key[1] === flightName);
+        if (match) {
+            return match.key[1];
+        }
+        if (page.length < VIEW_PAGE_SIZE) {
+            return null;
+        }
+        const last = page[page.length - 1];
+        startkey = last.key;
+        startkeyDocId = last.id;
+    }
+}
+
 async function viewCsvExport(req, res, options) {
     const {
         viewName,
@@ -48,15 +104,11 @@ async function viewCsvExport(req, res, options) {
         endkey,
         fileName,
         fallbackErrorMessage,
-        formatRows,
-        extraParams = {}
+        formatRows
     } = options;
 
     try {
         const params = buildRangeParams(startkey, endkey, true);
-        for (const [key, value] of Object.entries(extraParams)) {
-            params.set(key, String(value));
-        }
 
         const url = `${dbUrl}/${dbName}/_design/basic/_view/${viewName}?${params.toString()}`;
 
@@ -73,18 +125,9 @@ async function viewCsvExport(req, res, options) {
 
         const data = await response.json();
         const rows = Array.isArray(data.rows) ? data.rows : [];
-        const csv = formatRows(rows);
-        res.setHeader('Content-Type', 'text/csv');
-        res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
-        res.send(csv);
+        sendCsv(res, fileName, formatRows(rows));
     } catch (error) {
-        if (error instanceof DatabaseSessionError) {
-            console.error('Database session error:', error.message);
-            return res.status(503).json({ error: error.message });
-        }
-
-        console.error(`Error retrieving ${fileName} export:`, error);
-        return res.status(500).json({ error: error.message });
+        return sendExportError(res, fileName, error);
     }
 }
 
@@ -243,9 +286,11 @@ export async function exportCallCenterFollowUpCsv(req, res) {
  *   get:
  *     summary: Export tour lead data as CSV
  *     description: |
- *       Returns a tour lead CSV for the selected flight. Text cells escape embedded
- *       double quotes (RFC 4180) and prefix leading spreadsheet formula characters
- *       (`=`, `+`, `-`, `@`) with a single quote.
+ *       Returns a tour lead CSV for the selected flight. flightName must equal
+ *       the name of an existing flight exactly (after trimming); prefixes are
+ *       not matched. Only people on that flight are read, in pages of 500 rows.
+ *       Text cells escape embedded double quotes (RFC 4180) and prefix leading
+ *       spreadsheet formula characters (`=`, `+`, `-`, `@`) with a single quote.
  *     tags: [Exports]
  *     security:
  *       - GoogleAuth: []
@@ -256,7 +301,7 @@ export async function exportCallCenterFollowUpCsv(req, res) {
  *         required: false
  *         schema:
  *           type: string
- *         description: Flight name to export.
+ *         description: Exact name of an existing flight to export.
  *     responses:
  *       200:
  *         description: CSV export generated successfully
@@ -275,6 +320,12 @@ export async function exportCallCenterFollowUpCsv(req, res) {
  *         description: Unauthorized
  *       403:
  *         description: Forbidden - missing required permission
+ *       404:
+ *         description: No flight has the given name
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
  *       500:
  *         description: Failed to retrieve export data
  *         content:
@@ -294,15 +345,19 @@ export async function exportTourLeadCsv(req, res) {
         return res.status(400).json({ error: 'flightName parameter is required' });
     }
 
-    return viewCsvExport(req, res, {
-        viewName: 'flight_pairings',
-        startkey: [flightName],
-        endkey: [`${flightName}Z`],
-        fileName: 'TourLead.csv',
-        fallbackErrorMessage: 'Failed to retrieve tour lead export',
-        formatRows: formatTourLeadCsv,
-        extraParams: {
-            descending: false
+    const fileName = 'TourLead.csv';
+    const fallbackErrorMessage = 'Failed to retrieve tour lead export';
+    try {
+        const storedName = await findFlightName(req, flightName, fallbackErrorMessage);
+        if (storedName === null) {
+            return res.status(404).json({ error: 'Flight not found' });
         }
-    });
+
+        const rows = await readExactView(req, 'flight_pairings', storedName, {
+            errorMessage: fallbackErrorMessage
+        });
+        sendCsv(res, fileName, formatTourLeadCsv(rows));
+    } catch (error) {
+        return sendExportError(res, fileName, error);
+    }
 }

@@ -399,12 +399,14 @@ export class Guardian {
         }
 
         // Veteran pairings validation
-        if (this.veteran.pairings && Array.isArray(this.veteran.pairings)) {
+        if (!Array.isArray(this.veteran.pairings)) {
+            errors.push('Veteran pairings must be an array');
+        } else {
             this.veteran.pairings.forEach((pairing, index) => {
-                if (!pairing.id || typeof pairing.id !== 'string') {
+                if (!pairing?.id || typeof pairing.id !== 'string') {
                     errors.push(`Veteran pairing ${index + 1} must have a valid id`);
                 }
-                if (!pairing.name || typeof pairing.name !== 'string') {
+                if (!pairing?.name || typeof pairing.name !== 'string') {
                     errors.push(`Veteran pairing ${index + 1} must have a valid name`);
                 }
             });

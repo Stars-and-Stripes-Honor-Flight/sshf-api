@@ -112,7 +112,7 @@ properties:
           displayName: 'status'
       group:
         type: string
-        description: 'Flight group. Changes are recorded in flight.history.'
+        description: 'Flight group. Must be a string (falsy values are stored as an empty string); arrays, objects, and other non-string values are rejected with 400. Changes are recorded in flight.history.'
         x-historyTracked:
           historyArray: 'flight.history'
           displayName: 'group'

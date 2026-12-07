@@ -1,6 +1,7 @@
 import { FlightDetailResult } from '../models/flight_detail.js';
 import { dbFetch, DatabaseSessionError, stableDatabaseError } from '../utils/db.js';
 import { buildCouchDocumentUrlOrRespond } from '../utils/document_id.js';
+import { readExactView } from '../utils/exact_view.js';
 
 const dbUrl = process.env.DB_URL;
 const dbName = process.env.DB_NAME;
@@ -95,27 +96,12 @@ export async function getFlightDetail(req, res) {
         const flightDetail = FlightDetailResult.fromFlightDoc(flightData);
 
         // Query the flight_pairings view to get veterans and guardians assigned to this flight
-        const viewUrl = `${dbUrl}/${dbName}/_design/basic/_view/flight_pairings?` +
-            `startkey=${encodeURIComponent(JSON.stringify([flightData.name]))}` +
-            `&endkey=${encodeURIComponent(JSON.stringify([flightData.name + '\ufff0']))}` +
-            `&descending=false` +
-            `&include_docs=true`;
-
-        const viewResponse = await dbFetch(req, viewUrl, {
-            headers: {
-                'Content-Type': 'application/json'
-            }
+        const rows = await readExactView(req, 'flight_pairings', flightData.name, {
+            errorMessage: 'Failed to retrieve flight detail'
         });
 
-        if (!viewResponse.ok) {
-            const viewData = await viewResponse.json();
-            throw new Error(stableDatabaseError('Failed to retrieve flight detail', viewData, viewResponse.status));
-        }
-
-        const viewData = await viewResponse.json();
-
         // Build pairs from view results (includes deduplication and mismatch detection)
-        flightDetail.pairs = FlightDetailResult.buildPairsFromViewResults(viewData.rows);
+        flightDetail.pairs = FlightDetailResult.buildPairsFromViewResults(rows);
 
         // Calculate statistics
         flightDetail.calculateStats();

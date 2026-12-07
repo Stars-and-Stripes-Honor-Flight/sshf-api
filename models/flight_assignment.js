@@ -131,7 +131,7 @@ export class AssignmentPair {
     checkMissingPerson() {
         if (this.people.length < 2) {
             const firstPerson = this.people[0];
-            if (firstPerson && firstPerson.paired_with && firstPerson.paired_with.trim().length > 0) {
+            if (firstPerson && typeof firstPerson.paired_with === 'string' && firstPerson.paired_with.trim().length > 0) {
                 this.missingPerson = true;
             }
         }

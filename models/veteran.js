@@ -259,6 +259,12 @@ export class Veteran {
         if (this.service.rank && !/^[a-zA-Z0-9.,# /-]*$/.test(this.service.rank)) {
             errors.push('Rank must contain only letters, numbers, and basic punctuation');
         }
+        if (typeof this.service.activity !== 'string') {
+            errors.push('Service activity must be a string');
+        }
+        if (typeof this.guardian.name !== 'string') {
+            errors.push('Paired guardian name must be a string');
+        }
 
         // Type validation
         if (this.type !== 'Veteran') {
@@ -362,6 +368,11 @@ export class Veteran {
         // Flight status validation
         if (this.flight.status && !VETERAN_FLIGHT_STATUSES.includes(this.flight.status)) {
             errors.push('Invalid flight status');
+        }
+
+        // Flight group is indexed by waitlist_veteran_groups and sorted as text
+        if (typeof this.flight.group !== 'string') {
+            errors.push('Flight group must be a string');
         }
 
         // Flight bus validation

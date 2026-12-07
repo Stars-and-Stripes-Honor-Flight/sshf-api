@@ -278,11 +278,20 @@ async function withFetch(handler, doc, value) {
 }
 
 async function exportSaved(handler, saved, key) {
-    global.fetch = sinon.stub().resolves(jsonResponse({
-        total_rows: 1,
-        offset: 0,
-        rows: [row(saved, key)]
-    }));
+    global.fetch = sinon.stub().callsFake(async (url) => {
+        if (String(url).includes('/_view/flights')) {
+            return jsonResponse({
+                total_rows: 1,
+                offset: 0,
+                rows: [{ id: 'flight-1', key: ['2026-04-01', 'SSHF-Apr2026'], value: null }]
+            });
+        }
+        return jsonResponse({
+            total_rows: 1,
+            offset: 0,
+            rows: [row(saved, key)]
+        });
+    });
     const res = {
         status: sinon.stub().returnsThis(),
         json: sinon.spy(),

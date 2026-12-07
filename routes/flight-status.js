@@ -9,8 +9,9 @@ import { dbFetch, DatabaseSessionError, stableDatabaseError } from '../utils/db.
 import { buildCouchDocumentUrlOrRespond } from '../utils/document_id.js';
 import { isFlightCompleted } from '../utils/flight_guard.js';
 import { saveBulkDocs } from '../utils/bulk_docs.js';
+import { readExactView } from '../utils/exact_view.js';
 
-const VIEW_PAGE_SIZE = 500;
+const MATCH_READ_ERROR = 'Failed to read matching people';
 
 function databaseBase() {
     return `${process.env.DB_URL}/${process.env.DB_NAME}`;
@@ -38,49 +39,6 @@ function uniquePeople(rows, predicate) {
         people.push(doc);
     }
     return people;
-}
-
-async function readExactView(req, viewName, keyValue) {
-    const rows = [];
-    let startkey = [keyValue];
-    let startkeyDocId = null;
-    const endkey = JSON.stringify([keyValue, {}]);
-
-    for (;;) {
-        const params = new URLSearchParams();
-        params.set('startkey', JSON.stringify(startkey));
-        params.set('endkey', endkey);
-        params.set('include_docs', 'true');
-        params.set('limit', String(VIEW_PAGE_SIZE));
-        if (startkeyDocId !== null) {
-            params.set('startkey_docid', startkeyDocId);
-            params.set('skip', '1');
-        }
-
-        const response = await dbFetch(
-            req,
-            `${databaseBase()}/_design/basic/_view/${viewName}?${params.toString()}`
-        );
-        if (!response.ok) {
-            let data = {};
-            try {
-                data = await response.json();
-            } catch {
-                data = {};
-            }
-            throw new Error(stableDatabaseError('Failed to read matching people', data, response.status));
-        }
-
-        const data = await response.json();
-        const page = Array.isArray(data?.rows) ? data.rows : [];
-        rows.push(...page);
-        if (page.length < VIEW_PAGE_SIZE) {
-            return rows;
-        }
-        const last = page[page.length - 1];
-        startkey = last.key;
-        startkeyDocId = last.id;
-    }
 }
 
 function markFlightCompleted(flightDoc, user) {
@@ -199,7 +157,7 @@ export async function completeFlight(req, res) {
             return res.status(400).json({ error: 'Flight name cannot be used to match people' });
         }
 
-        const rows = await readExactView(req, 'all_by_flight_and_name', flightName);
+        const rows = await readExactView(req, 'all_by_flight_and_name', flightName, { errorMessage: MATCH_READ_ERROR });
         const matched = uniquePeople(rows, (doc) => doc.flight?.id === flightName);
         const toChange = matched.filter((doc) => doc.flight?.status === 'Active');
         for (const doc of toChange) {
@@ -344,7 +302,7 @@ export async function activateFutureStatus(req, res) {
 
     try {
         const status = request.status;
-        const rows = await readExactView(req, 'all_by_status_and_name', status);
+        const rows = await readExactView(req, 'all_by_status_and_name', status, { errorMessage: MATCH_READ_ERROR });
         const matched = uniquePeople(rows, (doc) => doc.flight?.status === status);
         const assignedToFlight = matched.filter((doc) => isOnFlight(doc)).map((doc) => doc._id);
 
