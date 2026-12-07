@@ -73,6 +73,66 @@ function normalizeBus(value) {
     return 'None';
 }
 
+const FLIGHT_DETAIL_TYPE_CATEGORIES = ['Veteran', 'Guardian', 'Crew', 'Other'];
+
+/**
+ * Same crew rule as models/dashboard.js isGuardianCrew (non-empty string crew_position).
+ * @param {FlightDetailPerson} person
+ * @returns {boolean}
+ */
+function isGuardianCrewPerson(person) {
+    const position = person.crew?.crew_position;
+    return typeof position === 'string' && position.length > 0;
+}
+
+/**
+ * @param {FlightDetailPerson} person
+ * @returns {'Veteran'|'Guardian'|'Crew'|'Other'}
+ */
+function flightDetailPersonCategory(person) {
+    if (person.type === 'Veteran') {
+        return 'Veteran';
+    }
+    if (person.type === 'Guardian') {
+        return isGuardianCrewPerson(person) ? 'Crew' : 'Guardian';
+    }
+    return 'Other';
+}
+
+function emptyFlightDetailTypeCounts() {
+    return { Veteran: 0, Guardian: 0, Crew: 0, Other: 0 };
+}
+
+function emptyBusCategoryMaps() {
+    const maps = {};
+    for (const bus of VALID_BUSES) {
+        maps[bus] = new Map();
+    }
+    return maps;
+}
+
+function typeCountsFromCategoryMap(categoryMap) {
+    const counts = emptyFlightDetailTypeCounts();
+    for (const category of categoryMap.values()) {
+        counts[category] += 1;
+    }
+    return counts;
+}
+
+function sumTypeCounts(countMaps) {
+    const totals = emptyFlightDetailTypeCounts();
+    for (const counts of countMaps) {
+        for (const category of FLIGHT_DETAIL_TYPE_CATEGORIES) {
+            totals[category] += counts[category];
+        }
+    }
+    return totals;
+}
+
+function cloneTypeCounts(counts) {
+    return { ...counts };
+}
+
 /**
  * Removes a trailing guardian medical-level suffix appended by the Couch
  * flight_pairings view. The view emits values such as "Main [A]" or "Web [B]"
@@ -327,11 +387,26 @@ export class FlightDetailStats {
     }
 
     toJSON() {
-        return {
+        const result = {
             buses: { ...this.buses },
             tours: { ...this.tours },
             flight: { ...this.flight }
         };
+        if (this.byType) {
+            result.byType = {
+                buses: {},
+                tours: {},
+                flight: {}
+            };
+            for (const bus of VALID_BUSES) {
+                result.byType.buses[bus] = cloneTypeCounts(this.byType.buses[bus]);
+            }
+            for (const tour of ['Alpha', 'Bravo', 'None']) {
+                result.byType.tours[tour] = cloneTypeCounts(this.byType.tours[tour]);
+                result.byType.flight[tour] = cloneTypeCounts(this.byType.flight[tour]);
+            }
+        }
+        return result;
     }
 }
 
@@ -387,16 +462,27 @@ export class FlightDetailResult {
             Bravo5: new Set()
         };
 
+        const busCategories = emptyBusCategoryMaps();
+        const busFlightCategories = emptyBusCategoryMaps();
+
         for (const pair of this.pairs) {
             for (const person of pair.people) {
                 const bus = person.bus || 'None';
-                if (busPeople[bus]) {
+                if (!busPeople[bus]) {
+                    continue;
+                }
+
+                if (!busPeople[bus].has(person.id)) {
                     busPeople[bus].add(person.id);
-                    
-                    // Add to flight counts only if not nofly
-                    if (!person.nofly) {
-                        busFlightPeople[bus].add(person.id);
-                    }
+                    busCategories[bus].set(person.id, flightDetailPersonCategory(person));
+                }
+
+                if (!person.nofly && !busFlightPeople[bus].has(person.id)) {
+                    busFlightPeople[bus].add(person.id);
+                    busFlightCategories[bus].set(
+                        person.id,
+                        busCategories[bus].get(person.id)
+                    );
                 }
             }
         }
@@ -419,6 +505,51 @@ export class FlightDetailResult {
         this.stats.flight.Bravo = busFlightPeople.Bravo1.size + busFlightPeople.Bravo2.size + 
                                    busFlightPeople.Bravo3.size + busFlightPeople.Bravo4.size + busFlightPeople.Bravo5.size;
         this.stats.flight.None = busFlightPeople.None.size;
+
+        const byTypeBuses = {};
+        const byTypeFlightBuses = {};
+        for (const bus of VALID_BUSES) {
+            byTypeBuses[bus] = typeCountsFromCategoryMap(busCategories[bus]);
+            byTypeFlightBuses[bus] = typeCountsFromCategoryMap(busFlightCategories[bus]);
+        }
+
+        this.stats.byType = {
+            buses: byTypeBuses,
+            tours: {
+                Alpha: sumTypeCounts([
+                    byTypeBuses.Alpha1,
+                    byTypeBuses.Alpha2,
+                    byTypeBuses.Alpha3,
+                    byTypeBuses.Alpha4,
+                    byTypeBuses.Alpha5
+                ]),
+                Bravo: sumTypeCounts([
+                    byTypeBuses.Bravo1,
+                    byTypeBuses.Bravo2,
+                    byTypeBuses.Bravo3,
+                    byTypeBuses.Bravo4,
+                    byTypeBuses.Bravo5
+                ]),
+                None: cloneTypeCounts(byTypeBuses.None)
+            },
+            flight: {
+                Alpha: sumTypeCounts([
+                    byTypeFlightBuses.Alpha1,
+                    byTypeFlightBuses.Alpha2,
+                    byTypeFlightBuses.Alpha3,
+                    byTypeFlightBuses.Alpha4,
+                    byTypeFlightBuses.Alpha5
+                ]),
+                Bravo: sumTypeCounts([
+                    byTypeFlightBuses.Bravo1,
+                    byTypeFlightBuses.Bravo2,
+                    byTypeFlightBuses.Bravo3,
+                    byTypeFlightBuses.Bravo4,
+                    byTypeFlightBuses.Bravo5
+                ]),
+                None: cloneTypeCounts(byTypeFlightBuses.None)
+            }
+        };
     }
 
     /**

@@ -1,0 +1,43 @@
+type: object
+required:
+  - rows
+  - bookmark
+  - selector
+  - catalogVersion
+properties:
+  rows:
+    type: array
+    items:
+      type: object
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+        name:
+          type: string
+        nickname:
+          type: string
+        phone:
+          type: string
+        city:
+          type: string
+        appdate:
+          type: string
+        flight:
+          type: string
+        status:
+          type: string
+        bus:
+          type: string
+        pairing:
+          type: string
+        pairingId:
+          type: string
+  bookmark:
+    type: string
+    nullable: true
+  selector:
+    type: object
+  catalogVersion:
+    type: string

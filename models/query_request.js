@@ -134,14 +134,14 @@ export class QueryRequest {
     }
 
     /**
-     * Convert to CouchDB _find request body
-     * Forces update: false to disable index refresh (treat as non-read-only)
+     * Convert to CouchDB _find request body.
+     * Defaults update to false (no index refresh); callers may opt in with { update: true }.
      */
-    toRequestBody() {
+    toRequestBody({ update = false } = {}) {
         const body = {
             selector: this.selector,
             limit: this.limit,
-            update: false  // force index refresh disabled
+            update: update === true
         };
 
         // Only include optional fields if they are defined
