@@ -37,8 +37,10 @@ const dbName = process.env.DB_NAME;
  *         name: offset
  *         schema:
  *           type: integer
+ *           minimum: 0
+ *           maximum: 1000
  *           default: 0
- *         description: Zero-based offset for pagination (number of records to skip)
+ *         description: Zero-based offset for pagination (number of records to skip). Values above 1000 are clamped to 1000. Non-numeric or negative values default to 0.
  *       - in: query
  *         name: limit
  *         schema:

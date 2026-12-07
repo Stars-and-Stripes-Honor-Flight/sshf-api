@@ -1,4 +1,4 @@
-import { parsePageLimit } from './page_limit.js';
+import { parsePageLimit, parsePageOffset } from './page_limit.js';
 
 // Valid activity types
 const VALID_TYPES = ['modified', 'added', 'call', 'flight', 'pairing'];
@@ -20,13 +20,8 @@ export class RecentActivityRequest {
         this.type = data.type || '';
         
         // Pagination parameters with defaults
-        this.offset = data.offset !== undefined && data.offset !== null 
-            ? parseInt(data.offset, 10) 
-            : 0;
+        this.offset = parsePageOffset(data.offset);
         this.limit = parsePageLimit(data.limit, RecentActivityRequest.DEFAULT_LIMIT);
-        
-        // Ensure non-negative values
-        if (this.offset < 0) this.offset = 0;
     }
 
     /**

@@ -1,4 +1,4 @@
-import { parsePageLimit } from './page_limit.js';
+import { parsePageLimit, parsePageOffset } from './page_limit.js';
 
 export class WaitlistRequest {
     static DEFAULT_LIMIT = 20;
@@ -8,13 +8,8 @@ export class WaitlistRequest {
         this.type = data.type || '';
         
         // Pagination parameters with defaults
-        this.offset = data.offset !== undefined && data.offset !== null 
-            ? parseInt(data.offset, 10) 
-            : 0;
+        this.offset = parsePageOffset(data.offset);
         this.limit = parsePageLimit(data.limit, WaitlistRequest.DEFAULT_LIMIT);
-        
-        // Ensure non-negative values
-        if (this.offset < 0) this.offset = 0;
     }
 
     /**
