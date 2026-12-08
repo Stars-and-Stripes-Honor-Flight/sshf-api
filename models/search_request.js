@@ -1,4 +1,5 @@
 import { parsePageLimit } from './page_limit.js';
+import { QueryRequest } from './query_request.js';
 
 export class SearchRequest {
     static PHONE_PREFILTER_FETCH_LIMIT = 10000;
@@ -6,7 +7,11 @@ export class SearchRequest {
 
     constructor(data = {}) {
         // Set defaults
-        this.limit = parsePageLimit(data.limit, SearchRequest.DEFAULT_LIMIT);
+        this.limit = parsePageLimit(
+            data.limit,
+            SearchRequest.DEFAULT_LIMIT,
+            QueryRequest.MAX_LIMIT
+        );
         this.lastname = data.lastname || '';
         // basic/all_by_name, all_by_status_and_name, and all_by_flight_and_name
         // emit doc.name.last.replace(/['\. ]/g, '') with case unchanged.
