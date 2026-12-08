@@ -2,6 +2,7 @@ import { expect } from 'chai';
 import express from 'express';
 import { app } from '../index.js';
 import { QueryRequest } from '../models/query_request.js';
+import { MAX_PAGE_OFFSET } from '../models/page_limit.js';
 import { SearchRequest } from '../models/search_request.js';
 import { RecentActivityRequest } from '../models/recent_activity_request.js';
 import { UnpairedVeteranRequest } from '../models/unpaired_veteran_request.js';
@@ -157,6 +158,22 @@ function expectBoundedLimit(params) {
 
 function expectClampedLimit(params, exact) {
     expect(expectBoundedLimit(params)).to.equal(exact);
+}
+
+function expectBoundedSkip(params) {
+    const raw = params.get('skip');
+    if (raw == null) {
+        return 0;
+    }
+    expect(raw, 'CouchDB skip parameter').to.match(/^[0-9]+$/);
+    const value = Number(raw);
+    expect(value).to.be.at.least(0);
+    expect(value).to.be.at.most(MAX_PAGE_OFFSET);
+    return value;
+}
+
+function expectClampedSkip(params, exact) {
+    expect(expectBoundedSkip(params)).to.equal(exact);
 }
 
 /**
@@ -490,6 +507,28 @@ describe('caller-controlled CouchDB page size', () => {
             );
 
             expectClampedLimit(result.params, 40);
+        });
+
+        it('forwards an in-range offset unchanged as CouchDB skip', async () => {
+            const result = await runReaderHandler(
+                'type=veterans&offset=1100&limit=20',
+                getWaitlist,
+                { total_rows: 0, offset: 0, rows: [] }
+            );
+
+            expect(result.query.offset).to.equal('1100');
+            expectClampedSkip(result.params, 1100);
+        });
+
+        it(`clamps an oversized offset to ${MAX_PAGE_OFFSET}`, async () => {
+            const result = await runReaderHandler(
+                `type=veterans&offset=${MAX_PAGE_OFFSET + 1}&limit=20`,
+                getWaitlist,
+                { total_rows: 0, offset: 0, rows: [] }
+            );
+
+            expect(result.query.offset).to.equal(String(MAX_PAGE_OFFSET + 1));
+            expectClampedSkip(result.params, MAX_PAGE_OFFSET);
         });
     });
 

@@ -25,13 +25,14 @@ import http from 'node:http';
 import express from 'express';
 import { expect } from 'chai';
 import { QueryRequest } from '../models/query_request.js';
+import { MAX_PAGE_OFFSET } from '../models/page_limit.js';
 import { getWaitlist } from '../routes/waitlist.js';
 import { getRecentActivity } from '../routes/recent-activity.js';
 import { getSearch } from '../routes/search.js';
 import { searchUnpairedVeterans } from '../routes/veterans.js';
 
 const MAX_LIMIT = QueryRequest.MAX_LIMIT;
-const MAX_OFFSET = 1000;
+const MAX_OFFSET = MAX_PAGE_OFFSET;
 const COUCH_MAX_VIEW_LIMIT = 0x10000000;
 const ROWS_AVAILABLE = MAX_LIMIT + 50;
 const ATTACK_LIMIT = 5000000;

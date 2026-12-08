@@ -1,7 +1,7 @@
 import { QueryRequest } from './query_request.js';
 
 export const MAX_PAGE_LIMIT = QueryRequest.MAX_LIMIT;
-export const MAX_PAGE_OFFSET = 1000;
+export const MAX_PAGE_OFFSET = 10000;
 
 function parseStrictNonNegativeInt(rawValue) {
     if (typeof rawValue === 'number') {

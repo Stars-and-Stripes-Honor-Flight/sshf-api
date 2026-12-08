@@ -262,6 +262,32 @@ describe('Waitlist Route Handler', () => {
                 const url = global.fetch.firstCall.args[0];
                 expect(url).to.include('skip=40');
             });
+
+            it('should forward offset 1100 unchanged as skip', async () => {
+                req.query.offset = 1100;
+                global.fetch.resolves({
+                    ok: true,
+                    json: async () => ({ rows: [] })
+                });
+
+                await getWaitlist(req, res);
+
+                const url = global.fetch.firstCall.args[0];
+                expect(url).to.include('skip=1100');
+            });
+
+            it('should clamp offset 10001 to skip=10000', async () => {
+                req.query.offset = 10001;
+                global.fetch.resolves({
+                    ok: true,
+                    json: async () => ({ rows: [] })
+                });
+
+                await getWaitlist(req, res);
+
+                const url = global.fetch.firstCall.args[0];
+                expect(url).to.include('skip=10000');
+            });
         });
 
         describe('error handling', () => {
