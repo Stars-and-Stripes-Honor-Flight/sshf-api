@@ -1,6 +1,4 @@
-import { QueryRequest } from './query_request.js';
-
-export const MAX_PAGE_LIMIT = QueryRequest.MAX_LIMIT;
+export const MAX_PAGE_LIMIT = 101;
 export const MAX_PAGE_OFFSET = 10000;
 
 function parseStrictNonNegativeInt(rawValue) {
@@ -16,18 +14,19 @@ function parseStrictNonNegativeInt(rawValue) {
 /**
  * Parse a caller-supplied page size for a CouchDB view query.
  * Accepts a positive integer (number or digit string, surrounding whitespace allowed)
- * and clamps it to MAX_PAGE_LIMIT. Anything else, including repeated query values,
- * falls back to defaultLimit.
+ * and clamps it to maxLimit (default MAX_PAGE_LIMIT). Anything else, including repeated
+ * query values, falls back to defaultLimit.
  * @param {*} rawLimit
  * @param {number} defaultLimit
+ * @param {number} [maxLimit=MAX_PAGE_LIMIT]
  * @returns {number}
  */
-export function parsePageLimit(rawLimit, defaultLimit) {
+export function parsePageLimit(rawLimit, defaultLimit, maxLimit = MAX_PAGE_LIMIT) {
     const parsed = parseStrictNonNegativeInt(rawLimit);
     if (Number.isNaN(parsed) || parsed < 1) {
         return defaultLimit;
     }
-    return Math.min(parsed, MAX_PAGE_LIMIT);
+    return Math.min(parsed, maxLimit);
 }
 
 /**

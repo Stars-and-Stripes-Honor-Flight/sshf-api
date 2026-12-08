@@ -2,7 +2,7 @@ import { expect } from 'chai';
 import express from 'express';
 import { app } from '../index.js';
 import { QueryRequest } from '../models/query_request.js';
-import { MAX_PAGE_OFFSET } from '../models/page_limit.js';
+import { MAX_PAGE_LIMIT, MAX_PAGE_OFFSET } from '../models/page_limit.js';
 import { SearchRequest } from '../models/search_request.js';
 import { RecentActivityRequest } from '../models/recent_activity_request.js';
 import { UnpairedVeteranRequest } from '../models/unpaired_veteran_request.js';
@@ -16,6 +16,7 @@ import { permissionsForRoles } from '../utils/permissions.js';
 
 const nativeFetch = global.fetch.bind(global);
 const PAGE_MAX = QueryRequest.MAX_LIMIT;
+const VIEW_PAGE_MAX = MAX_PAGE_LIMIT;
 const SEARCH_DEFAULT = new SearchRequest().limit;
 const UNPAIRED_DEFAULT = new UnpairedVeteranRequest().limit;
 const WAITLIST_DEFAULT = new WaitlistRequest({ type: 'veterans' }).limit;
@@ -147,17 +148,17 @@ function queryParamsFrom(url) {
     return new URLSearchParams(String(url).slice(String(url).indexOf('?') + 1));
 }
 
-function expectBoundedLimit(params) {
+function expectBoundedLimit(params, max = PAGE_MAX) {
     const raw = params.get('limit');
     expect(raw, 'CouchDB limit parameter').to.match(/^[1-9][0-9]*$/);
     const value = Number(raw);
     expect(value).to.be.at.least(1);
-    expect(value).to.be.at.most(PAGE_MAX);
+    expect(value).to.be.at.most(max);
     return value;
 }
 
-function expectClampedLimit(params, exact) {
-    expect(expectBoundedLimit(params)).to.equal(exact);
+function expectClampedLimit(params, exact, max = PAGE_MAX) {
+    expect(expectBoundedLimit(params, max)).to.equal(exact);
 }
 
 function expectBoundedSkip(params) {
@@ -344,6 +345,17 @@ describe('caller-controlled CouchDB page size', () => {
             expectBoundedLimit(scientific.params);
         });
 
+        it(`clamps limit 101 to ${PAGE_MAX} while view paging allows ${VIEW_PAGE_MAX}`, async () => {
+            const result = await runReaderHandler(
+                'lastname=Smith&status=Active&flight=All&limit=101',
+                getSearch,
+                searchResultBody(1)
+            );
+
+            expect(result.query.limit).to.equal('101');
+            expectClampedLimit(result.params, PAGE_MAX, PAGE_MAX);
+        });
+
         it('keeps an in-range limit and still reads every returned row', async () => {
             const result = await runReaderHandler(
                 'lastname=Smith&status=Active&flight=All&limit=40',
@@ -484,7 +496,7 @@ describe('caller-controlled CouchDB page size', () => {
             expect(result.query.limit).to.equal(OVERSIZED_LIMIT);
             expect(result.url).to.include('/_design/basic/_view/waitlist_veterans?');
             expect(result.params.get('include_docs')).to.equal('true');
-            expectClampedLimit(result.params, PAGE_MAX);
+            expectClampedLimit(result.params, VIEW_PAGE_MAX, VIEW_PAGE_MAX);
         });
 
         it('falls back to the default page size when limit is not numeric', async () => {
@@ -530,6 +542,28 @@ describe('caller-controlled CouchDB page size', () => {
             expect(result.query.offset).to.equal(String(MAX_PAGE_OFFSET + 1));
             expectClampedSkip(result.params, MAX_PAGE_OFFSET);
         });
+
+        it('forwards limit 101 unchanged to CouchDB', async () => {
+            const result = await runReaderHandler(
+                'type=veterans&limit=101',
+                getWaitlist,
+                { total_rows: 0, offset: 0, rows: [] }
+            );
+
+            expect(result.query.limit).to.equal('101');
+            expectClampedLimit(result.params, 101, VIEW_PAGE_MAX);
+        });
+
+        it(`clamps limit ${VIEW_PAGE_MAX + 1} to ${VIEW_PAGE_MAX}`, async () => {
+            const result = await runReaderHandler(
+                `type=veterans&limit=${VIEW_PAGE_MAX + 1}`,
+                getWaitlist,
+                { total_rows: 0, offset: 0, rows: [] }
+            );
+
+            expect(result.query.limit).to.equal(String(VIEW_PAGE_MAX + 1));
+            expectClampedLimit(result.params, VIEW_PAGE_MAX, VIEW_PAGE_MAX);
+        });
     });
 
     describe('GET /recent-activity', () => {
@@ -560,7 +594,7 @@ describe('caller-controlled CouchDB page size', () => {
             expect(result.query.limit).to.equal(OVERSIZED_LIMIT);
             expect(result.url).to.include('/_design/basic/_view/admin_recent_changes?');
             expect(result.params.get('descending')).to.equal('true');
-            expectClampedLimit(result.params, PAGE_MAX);
+            expectClampedLimit(result.params, VIEW_PAGE_MAX, VIEW_PAGE_MAX);
         });
 
         it('falls back to the default page size when limit is not numeric', async () => {

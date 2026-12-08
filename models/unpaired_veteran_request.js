@@ -1,4 +1,5 @@
 import { parsePageLimit } from './page_limit.js';
+import { QueryRequest } from './query_request.js';
 
 export class UnpairedVeteranRequest {
     static DEFAULT_LIMIT = 25;
@@ -14,7 +15,11 @@ export class UnpairedVeteranRequest {
         // /search name views emit name.last.replace(/['\. ]/g, '') with case unchanged.
         // That helper is a different contract and would miss stored names such as "Le Roy".
         this.lastnameKey = String(this.lastname).toUpperCase();
-        this.limit = parsePageLimit(data.limit, UnpairedVeteranRequest.DEFAULT_LIMIT);
+        this.limit = parsePageLimit(
+            data.limit,
+            UnpairedVeteranRequest.DEFAULT_LIMIT,
+            QueryRequest.MAX_LIMIT
+        );
     }
 
     getViewName() {

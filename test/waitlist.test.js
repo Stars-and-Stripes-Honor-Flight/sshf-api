@@ -288,6 +288,32 @@ describe('Waitlist Route Handler', () => {
                 const url = global.fetch.firstCall.args[0];
                 expect(url).to.include('skip=10000');
             });
+
+            it('should forward limit 101 unchanged', async () => {
+                req.query.limit = 101;
+                global.fetch.resolves({
+                    ok: true,
+                    json: async () => ({ rows: [] })
+                });
+
+                await getWaitlist(req, res);
+
+                const url = global.fetch.firstCall.args[0];
+                expect(url).to.include('limit=101');
+            });
+
+            it('should clamp limit 102 to limit=101', async () => {
+                req.query.limit = 102;
+                global.fetch.resolves({
+                    ok: true,
+                    json: async () => ({ rows: [] })
+                });
+
+                await getWaitlist(req, res);
+
+                const url = global.fetch.firstCall.args[0];
+                expect(url).to.include('limit=101');
+            });
         });
 
         describe('error handling', () => {

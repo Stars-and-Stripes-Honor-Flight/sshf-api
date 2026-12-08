@@ -1,13 +1,14 @@
 /**
- * Caller-controlled view pagination must stay within the same page cap the
- * query endpoint already enforces (QueryRequest.MAX_LIMIT) and must not ask
- * CouchDB to skip more than MAX_OFFSET rows.
+ * Caller-controlled view pagination on GET /waitlist and GET /recent-activity
+ * must stay within MAX_PAGE_LIMIT, while GET /search and GET /veterans/search
+ * stay within QueryRequest.MAX_LIMIT. Requests must not ask CouchDB to skip
+ * more than MAX_OFFSET rows.
  *
  * These tests fail while GET /waitlist, GET /recent-activity, GET /search
  * (non-phone), and GET /veterans/search forward the caller's limit and offset.
  * A fix passes them by clamping or rejecting before dbFetch. A rejection must
  * not call the database first. A successful response must not contain more
- * than MAX_LIMIT rows, and the CouchDB URL must not carry a larger limit or
+ * than the applicable page cap, and the CouchDB URL must not carry a larger limit or
  * skip, even if the handler looks the values up again after validating them.
  *
  * The CouchDB stand-in follows Apache CouchDB 3.4.3 (the product does not pin
@@ -25,16 +26,17 @@ import http from 'node:http';
 import express from 'express';
 import { expect } from 'chai';
 import { QueryRequest } from '../models/query_request.js';
-import { MAX_PAGE_OFFSET } from '../models/page_limit.js';
+import { MAX_PAGE_LIMIT, MAX_PAGE_OFFSET } from '../models/page_limit.js';
 import { getWaitlist } from '../routes/waitlist.js';
 import { getRecentActivity } from '../routes/recent-activity.js';
 import { getSearch } from '../routes/search.js';
 import { searchUnpairedVeterans } from '../routes/veterans.js';
 
-const MAX_LIMIT = QueryRequest.MAX_LIMIT;
+const VIEW_PAGE_MAX = MAX_PAGE_LIMIT;
+const QUERY_PAGE_MAX = QueryRequest.MAX_LIMIT;
 const MAX_OFFSET = MAX_PAGE_OFFSET;
 const COUCH_MAX_VIEW_LIMIT = 0x10000000;
-const ROWS_AVAILABLE = MAX_LIMIT + 50;
+const ROWS_AVAILABLE = VIEW_PAGE_MAX + 50;
 const ATTACK_LIMIT = 5000000;
 const ATTACK_OFFSET = 5000000;
 
@@ -175,11 +177,11 @@ function readPage(url) {
     };
 }
 
-function assertDatabasePageBounded(calls) {
+function assertDatabasePageBounded(calls, pageMax) {
     expect(calls.length, 'database calls').to.be.at.least(1);
     for (const url of calls) {
         const page = readPage(url);
-        expect(page.limit, url).to.be.at.most(MAX_LIMIT);
+        expect(page.limit, url).to.be.at.most(pageMax);
         expect(page.skip, url).to.be.at.most(MAX_OFFSET);
     }
 }
@@ -238,7 +240,7 @@ describe('unbounded view page parameters', () => {
         for (const type of ['veterans', 'guardians']) {
             const kind = type === 'veterans' ? 'vet' : 'guard';
 
-            it(`does not load more than ${MAX_LIMIT} full ${type} documents when limit is ${ATTACK_LIMIT}`, async () => {
+            it(`does not load more than ${VIEW_PAGE_MAX} full ${type} documents when limit is ${ATTACK_LIMIT}`, async () => {
                 const calls = installCouch(viewRows(kind));
                 const result = await invoke(
                     getWaitlist,
@@ -256,9 +258,9 @@ describe('unbounded view page parameters', () => {
                 expect(result.body[0].address.street).to.equal('0 Main St');
                 expect(result.body[0].medical.limitations).to.equal('walker');
                 expect(result.body[0].type).to.equal(type === 'veterans' ? 'Veteran' : 'Guardian');
-                expect(result.body.length).to.be.at.most(MAX_LIMIT);
+                expect(result.body.length).to.be.at.most(VIEW_PAGE_MAX);
                 expect(readPage(calls[0]).includeDocs).to.equal(true);
-                assertDatabasePageBounded(calls);
+                assertDatabasePageBounded(calls, VIEW_PAGE_MAX);
             });
 
             it(`does not ask CouchDB to skip ${ATTACK_OFFSET} ${type} rows`, async () => {
@@ -274,15 +276,15 @@ describe('unbounded view page parameters', () => {
                 }
 
                 expect(result.status).to.equal(200);
-                assertDatabasePageBounded(calls);
+                assertDatabasePageBounded(calls, VIEW_PAGE_MAX);
                 expect(readPage(calls[0]).includeDocs).to.equal(true);
             });
 
-            it(`rejects or caps ${type} limit ${MAX_LIMIT + 1} and offset ${MAX_OFFSET + 1} before use`, async () => {
+            it(`rejects or caps ${type} limit ${VIEW_PAGE_MAX + 1} and offset ${MAX_OFFSET + 1} before use`, async () => {
                 const calls = installCouch(viewRows(kind));
                 const result = await invoke(
                     getWaitlist,
-                    `type=${type}&limit=${MAX_LIMIT + 1}&offset=${MAX_OFFSET + 1}`
+                    `type=${type}&limit=${VIEW_PAGE_MAX + 1}&offset=${MAX_OFFSET + 1}`
                 );
 
                 if (calls.length === 0) {
@@ -291,8 +293,8 @@ describe('unbounded view page parameters', () => {
                 }
 
                 expect(result.status).to.equal(200);
-                assertDatabasePageBounded(calls);
-                expect(rowCount(result.body)).to.be.at.most(MAX_LIMIT);
+                assertDatabasePageBounded(calls, VIEW_PAGE_MAX);
+                expect(rowCount(result.body)).to.be.at.most(VIEW_PAGE_MAX);
             });
         }
 
@@ -300,14 +302,14 @@ describe('unbounded view page parameters', () => {
             const calls = installCouch(viewRows('vet'));
             const result = await invoke(
                 getWaitlist,
-                `type=veterans&limit=${MAX_LIMIT}&offset=0`
+                `type=veterans&limit=${VIEW_PAGE_MAX}&offset=0`
             );
 
             expect(result.status).to.equal(200);
-            assertDatabasePageBounded(calls);
+            assertDatabasePageBounded(calls, VIEW_PAGE_MAX);
             expect(readPage(calls[0]).includeDocs).to.equal(true);
-            expect(readPage(calls[0]).limit).to.equal(MAX_LIMIT);
-            expect(result.body).to.have.length(MAX_LIMIT);
+            expect(readPage(calls[0]).limit).to.equal(VIEW_PAGE_MAX);
+            expect(result.body).to.have.length(VIEW_PAGE_MAX);
             expect(result.body[0].address.city).to.equal('Chicago');
             expect(result.body[0].medical.form).to.equal(true);
         });
@@ -315,7 +317,7 @@ describe('unbounded view page parameters', () => {
 
     describe('GET /recent-activity', () => {
         for (const type of RECENT_ACTIVITY_TYPES) {
-            it(`does not return more than ${MAX_LIMIT} ${type} rows for a multi-million limit and offset`, async () => {
+            it(`does not return more than ${VIEW_PAGE_MAX} ${type} rows for a multi-million limit and offset`, async () => {
                 const calls = installCouch(viewRows('activity'));
                 const result = await invoke(
                     getRecentActivity,
@@ -328,9 +330,9 @@ describe('unbounded view page parameters', () => {
                 }
 
                 expect(result.status).to.equal(200);
-                assertDatabasePageBounded(calls);
+                assertDatabasePageBounded(calls, VIEW_PAGE_MAX);
                 expect(result.body).to.be.an('array');
-                expect(result.body.length).to.be.at.most(MAX_LIMIT);
+                expect(result.body.length).to.be.at.most(VIEW_PAGE_MAX);
             });
         }
     });
@@ -352,8 +354,8 @@ describe('unbounded view page parameters', () => {
             expect(result.body.rows).to.be.an('array');
             expect(result.body.rows.length).to.be.at.least(1);
             expect(result.body.rows[0].value.name).to.include('Pat');
-            expect(result.body.rows.length).to.be.at.most(MAX_LIMIT);
-            assertDatabasePageBounded(calls);
+            expect(result.body.rows.length).to.be.at.most(QUERY_PAGE_MAX);
+            assertDatabasePageBounded(calls, QUERY_PAGE_MAX);
         });
     });
 
@@ -374,8 +376,8 @@ describe('unbounded view page parameters', () => {
             expect(result.body).to.be.an('array');
             expect(result.body.length).to.be.at.least(1);
             expect(result.body[0].city).to.equal('Chicago, IL');
-            expect(result.body.length).to.be.at.most(MAX_LIMIT);
-            assertDatabasePageBounded(calls);
+            expect(result.body.length).to.be.at.most(QUERY_PAGE_MAX);
+            assertDatabasePageBounded(calls, QUERY_PAGE_MAX);
         });
     });
 });
