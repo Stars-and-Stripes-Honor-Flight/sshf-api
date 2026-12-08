@@ -17,20 +17,47 @@ function databaseBase() {
  * @param {object} req Express request carrying the CouchDB session
  * @param {string} viewName View name in _design/basic
  * @param {string} keyValue Exact first key element
- * @param {{ includeDocs?: boolean, errorMessage?: string }} [options]
+ * @param {{ includeDocs?: boolean, errorMessage?: string, exactFirstKey?: boolean }} [options]
  * @returns {Promise<object[]>}
  */
 export async function readExactView(req, viewName, keyValue, options = {}) {
-    const { includeDocs = true, errorMessage = 'Failed to read view' } = options;
+    return readViewRange(req, viewName, [keyValue], [keyValue, {}], options);
+}
+
+/**
+ * Read every row of a _design/basic view between startkey and endkey
+ * (inclusive), in pages of VIEW_PAGE_SIZE. startkey and endkey must share
+ * the same first element.
+ *
+ * With exactFirstKey, only rows whose first key element is strictly equal to
+ * startkey[0] are kept. CouchDB compares strings with ICU collation, which
+ * treats some different strings as equal (for example "None" and
+ * "None\u200b"), so the range alone can return rows for another first key
+ * element. Those rows are paged past without being retained.
+ *
+ * @param {object} req Express request carrying the CouchDB session
+ * @param {string} viewName View name in _design/basic
+ * @param {Array} startkey Range start key
+ * @param {Array} endkey Range end key
+ * @param {{ includeDocs?: boolean, errorMessage?: string, exactFirstKey?: boolean }} [options]
+ * @returns {Promise<object[]>}
+ */
+export async function readViewRange(req, viewName, startkey, endkey, options = {}) {
+    const {
+        includeDocs = true,
+        errorMessage = 'Failed to read view',
+        exactFirstKey = false
+    } = options;
     const rows = [];
-    let startkey = [keyValue];
+    const firstKey = startkey[0];
+    let pageStartkey = startkey;
     let startkeyDocId = null;
-    const endkey = JSON.stringify([keyValue, {}]);
+    const encodedEndkey = JSON.stringify(endkey);
 
     for (;;) {
         const params = new URLSearchParams();
-        params.set('startkey', JSON.stringify(startkey));
-        params.set('endkey', endkey);
+        params.set('startkey', JSON.stringify(pageStartkey));
+        params.set('endkey', encodedEndkey);
         if (includeDocs) {
             params.set('include_docs', 'true');
         }
@@ -56,12 +83,16 @@ export async function readExactView(req, viewName, keyValue, options = {}) {
 
         const data = await response.json();
         const page = Array.isArray(data?.rows) ? data.rows : [];
-        rows.push(...page);
+        for (const row of page) {
+            if (!exactFirstKey || (Array.isArray(row?.key) && row.key[0] === firstKey)) {
+                rows.push(row);
+            }
+        }
         if (page.length < VIEW_PAGE_SIZE) {
             return rows;
         }
         const last = page[page.length - 1];
-        startkey = last.key;
+        pageStartkey = last.key;
         startkeyDocId = last.id;
     }
 }

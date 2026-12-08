@@ -160,7 +160,11 @@ function expectDownload(res, filename, include, exclude) {
 }
 
 async function downloadTwice(handler, query, rows, filename, include, exclude) {
-    global.fetch.resolves(viewResponse(rows));
+    global.fetch.callsFake(async (url) => (
+        String(url).includes('/_design/basic/_view/flights?')
+            ? viewResponse([{ id: 'flight-apr', key: ['2026-04-01', FLIGHT], value: null }])
+            : viewResponse(rows)
+    ));
     for (let attempt = 0; attempt < 2; attempt += 1) {
         const res = responseMocks();
         await handler({ query, dbCookie: 'AuthSession=test-cookie' }, res);
