@@ -29,6 +29,18 @@ function toRole(group) {
     return role;
 }
 
+function firstNonEmpty(...values) {
+    for (const value of values) {
+        if (typeof value === 'string' && value.trim() !== '') {
+            return value.trim();
+        }
+        if (typeof value === 'number' && Number.isFinite(value)) {
+            return String(value);
+        }
+    }
+    return undefined;
+}
+
 /**
  * @param {object} options
  * @param {(token: string) => Promise<object>} options.getTokenInfo
@@ -86,6 +98,15 @@ export function createAuthenticator({
                 throw new Error('Failed to fetch user info');
             }
 
+            // History and metadata attribute changes to this email and id
+            // (utils/actor.js). Profile names are editable by the account
+            // holder and are kept only as display labels.
+            const accountEmail = firstNonEmpty(tokenInfo.email, userData.email);
+            const accountId = firstNonEmpty(tokenInfo.sub, tokenInfo.user_id, userData.id, userData.sub);
+            if (!accountEmail && !accountId) {
+                return res.status(403).json({ message: 'Forbidden: Account not permitted' });
+            }
+
             const overrideRoles = devOverrideRoles();
             let roles;
             let userCacheTtlMs;
@@ -124,8 +145,8 @@ export function createAuthenticator({
             const cacheTtlMs = resolveUserCacheTtlMs(userCacheTtlMs);
 
             const user = {
-                id: userData.sub,
-                email: userData.email,
+                id: accountId,
+                email: accountEmail,
                 firstName: userData.given_name,
                 lastName: userData.family_name,
                 avatar: userData.picture,

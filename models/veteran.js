@@ -1,4 +1,5 @@
 import { trimStringValues } from '../utils/trim_strings.js';
+import { getActorLabel } from '../utils/actor.js';
 
 /**
  * Conflict eras stored on vet_type. Order matches the legacy app:
@@ -411,7 +412,7 @@ export class Veteran {
 
     // Update metadata before save
     prepareForSave(user) {
-        const userName = user.firstName + ' ' + user.lastName;
+        const userName = getActorLabel(user);
         // Format timestamp as yyyy-MM-DDThh:mm:ssZ without milliseconds
         const now = new Date();
         const timestamp = now.toISOString().split('.')[0] + 'Z';
@@ -471,7 +472,7 @@ export class Veteran {
      * @param {Object} user - The user making the change (with firstName and lastName)
      */
     updateHistory(currentVeteran, user) {
-        const userName = user.firstName + ' ' + user.lastName;
+        const userName = getActorLabel(user);
         // Format timestamp as yyyy-MM-DDThh:mm:ssZ without milliseconds
         const now = new Date();
         const timestamp = now.toISOString().split('.')[0] + 'Z';

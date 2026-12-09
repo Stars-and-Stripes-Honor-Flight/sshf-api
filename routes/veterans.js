@@ -5,6 +5,7 @@ import { VALID_BUSES } from '../models/flight_detail.js';
 import { dbFetch, DatabaseSessionError, stableDatabaseError } from '../utils/db.js';
 import { buildCouchDocumentUrlOrRespond } from '../utils/document_id.js';
 import { trimIfString } from '../utils/trim_strings.js';
+import { getActorLabel } from '../utils/actor.js';
 
 const dbUrl = process.env.DB_URL;
 const dbName = process.env.DB_NAME;
@@ -655,7 +656,7 @@ export async function updateVeteranSeat(req, res) {
         if (!doc.flight.history) {
             doc.flight.history = [];
         }
-        const userName = req.user.firstName + ' ' + req.user.lastName;
+        const userName = getActorLabel(req.user);
         const timestamp = new Date().toISOString().split('.')[0] + 'Z';
         doc.flight.history.push({
             id: timestamp,
@@ -822,7 +823,7 @@ export async function updateVeteranBus(req, res) {
         if (!doc.flight.history) {
             doc.flight.history = [];
         }
-        const userName = req.user.firstName + ' ' + req.user.lastName;
+        const userName = getActorLabel(req.user);
         const timestamp = new Date().toISOString().split('.')[0] + 'Z';
         doc.flight.history.push({
             id: timestamp,
@@ -930,7 +931,7 @@ async function patchVeteranField(req, res, config) {
         const oldValue = getNestedValue(doc, config.docPath);
         setNestedValue(doc, config.docPath, value);
 
-        const userName = req.user.firstName + ' ' + req.user.lastName;
+        const userName = getActorLabel(req.user);
         const timestamp = new Date().toISOString().split('.')[0] + 'Z';
         const historyPath = config.historyPath;
         const history = getNestedValue(doc, historyPath);

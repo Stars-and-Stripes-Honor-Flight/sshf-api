@@ -22,7 +22,7 @@ properties:
     description: 'Date and time the change occurred (UTC ISO string)'
   recby:
     type: string
-    description: 'User who made the change'
+    description: 'User who made the change. Signed-in actor: display name, verified account email in angle brackets, and Google account id in parentheses, e.g. ''Ada Lovelace <ada@example.org> (104827364510482736451)''. The display name is a label only; the email and id identify the account. Records written before this format may hold a name only.'
   change:
     type: string
     description: 'Short summary of the change'
