@@ -424,6 +424,13 @@ export class Veteran {
         }
     }
 
+    // New documents never keep client-supplied creation metadata
+    prepareForCreate(user) {
+        this.metadata.created_at = '';
+        this.metadata.created_by = '';
+        this.prepareForSave(user);
+    }
+
     /**
      * Updates history arrays when tracked properties change.
      * 

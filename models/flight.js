@@ -147,6 +147,13 @@ export class Flight {
         }
     }
 
+    // New documents never keep client-supplied creation metadata
+    prepareForCreate(user) {
+        this.metadata.created_at = '';
+        this.metadata.created_by = '';
+        this.prepareForSave(user);
+    }
+
     toJSON() {
         const stops = this.stops === undefined ? defaultStops() : this.stops;
         const normalizedStops = {

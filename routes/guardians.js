@@ -64,7 +64,7 @@ const dbBase = `${dbUrl}/${dbName}`;
 export async function createGuardian(req, res) {
     try {
         const guardian = new Guardian(req.body);
-        guardian.prepareForSave(req.user);
+        guardian.prepareForCreate(req.user);
         guardian.validate();
         delete guardian._id;
         delete guardian._rev;
