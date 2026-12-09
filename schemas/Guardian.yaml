@@ -129,6 +129,7 @@ properties:
         description: 'Notes about flight status'
       history:
         type: array
+        readOnly: true
         items:
           type: object
           properties:
@@ -141,6 +142,7 @@ properties:
               description: 'Description of what changed'
         description: >
           History of changes to flight-related fields.
+          Server-managed: ignored in create and update request bodies; a new record starts with an empty list.
           Records changes to: flight.id, flight.bus, flight.status, flight.seat,
           flight.confirmed_date, flight.training, flight.paid, flight.training_see_doc,
           flight.training_complete, flight.waiver, flight.mediaWaiver, flight.vaccinated,
@@ -274,6 +276,7 @@ properties:
         description: 'Veteran preference notes'
       history:
         type: array
+        readOnly: true
         items:
           type: object
           properties:
@@ -286,6 +289,7 @@ properties:
               description: 'Description of what changed'
         description: >
           History of veteran pairing changes.
+          Server-managed: ignored in create and update request bodies; a new record starts with an empty list.
           Records pairing events: "paired to: {veteranName} by: {userName}"
           and "unpaired from: {veteranName} by: {userName}".
       pairings:
@@ -490,6 +494,7 @@ properties:
         description: 'Indicates if mail has been sent'
       history:
         type: array
+        readOnly: true
         items:
           type: object
           properties:
@@ -502,6 +507,7 @@ properties:
               description: 'Description of what changed'
         description: >
           History of changes to call-related fields.
+          Server-managed: ignored in create and update request bodies; a new record starts with an empty list.
           Records changes to: call.assigned_to, call.fm_number, call.how_heard_about, call.email_sent.
   apparel:
     type: object
