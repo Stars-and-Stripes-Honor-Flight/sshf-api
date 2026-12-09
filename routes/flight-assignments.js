@@ -5,6 +5,7 @@ import { dbFetch, DatabaseSessionError, stableDatabaseError } from '../utils/db.
 import { buildCouchDocumentUrl, buildCouchDocumentUrlOrRespond } from '../utils/document_id.js';
 import { isFlightCompleted } from '../utils/flight_guard.js';
 import { readExactView } from '../utils/exact_view.js';
+import { getActorLabel } from '../utils/actor.js';
 
 const dbUrl = process.env.DB_URL;
 const dbName = process.env.DB_NAME;
@@ -410,7 +411,7 @@ export async function addVeteransToFlight(req, res) {
         }
 
         // Process each veteran and add them to the flight
-        const userName = req.user.firstName + ' ' + req.user.lastName;
+        const userName = getActorLabel(req.user);
         const timestamp = new Date().toISOString().split('.')[0] + 'Z';
         const processedGuardians = new Set();
 

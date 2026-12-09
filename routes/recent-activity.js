@@ -65,7 +65,7 @@ const dbName = process.env.DB_NAME;
  *                 city: "Chippewa Falls, WI"
  *                 appdate: "2025-11-18"
  *                 recdate: "2025-12-29T01:04:40Z"
- *                 recby: "Steve Schmechel"
+ *                 recby: "Steve Schmechel <steve@example.org> (104827364510482736451)"
  *                 change: "changed flight from: None to: SSHF-Test01"
  *       400:
  *         description: Invalid or missing type parameter

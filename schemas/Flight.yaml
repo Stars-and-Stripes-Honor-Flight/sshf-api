@@ -56,12 +56,12 @@ properties:
         description: 'Creation timestamp'
       created_by:
         type: string
-        description: 'User who created the record'
+        description: 'User who created the record. Signed-in actor: display name, verified account email in angle brackets, and Google account id in parentheses, e.g. ''Ada Lovelace <ada@example.org> (104827364510482736451)''. The display name is a label only; the email and id identify the account.'
       updated_at:
         type: string
         format: date-time
         description: 'Last update timestamp'
       updated_by:
         type: string
-        description: 'User who last updated the record'
+        description: 'User who last updated the record. Signed-in actor: display name, verified account email in angle brackets, and Google account id in parentheses, e.g. ''Ada Lovelace <ada@example.org> (104827364510482736451)''. The display name is a label only; the email and id identify the account.'
 

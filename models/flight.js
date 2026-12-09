@@ -1,4 +1,5 @@
 import { trimStringValues } from '../utils/trim_strings.js';
+import { getActorLabel } from '../utils/actor.js';
 
 const STOP_LABEL_PATTERN = /^[A-Za-z0-9 ./&'-]+$/;
 const MAX_STOP_LABELS = 10;
@@ -134,7 +135,7 @@ export class Flight {
 
     // Update metadata before save
     prepareForSave(user) {
-        const userName = user.firstName + ' ' + user.lastName;
+        const userName = getActorLabel(user);
         // Format timestamp as yyyy-MM-DDThh:mm:ssZ without milliseconds
         const now = new Date();
         const timestamp = now.toISOString().split('.')[0] + 'Z';

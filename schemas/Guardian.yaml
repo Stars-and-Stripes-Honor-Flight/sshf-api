@@ -286,8 +286,9 @@ properties:
               description: 'Description of what changed'
         description: >
           History of veteran pairing changes.
-          Records pairing events: "paired to: {veteranName} by: {userName}"
-          and "unpaired from: {veteranName} by: {userName}".
+          Records pairing events: "paired to: {veteranName} by: {actor}"
+          and "unpaired from: {veteranName} by: {actor}", where actor is
+          "Display Name <verified email> (account id)".
       pairings:
         type: array
         items:
@@ -339,14 +340,14 @@ properties:
         description: 'Creation timestamp'
       created_by:
         type: string
-        description: 'User who created the record'
+        description: 'User who created the record. Signed-in actor, formatted as updated_by. A record accepted from an online application stores ''Online App (actor)''.'
       updated_at:
         type: string
         format: date-time
         description: 'Last update timestamp'
       updated_by:
         type: string
-        description: 'User who last updated the record'
+        description: 'User who last updated the record. Signed-in actor: display name, verified account email in angle brackets, and Google account id in parentheses, e.g. ''Ada Lovelace <ada@example.org> (104827364510482736451)''. The display name is a label only; the email and id identify the account.'
   weight:
     type: string
     pattern: "^\\d{1,3}$"

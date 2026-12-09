@@ -1,4 +1,5 @@
 import { trimStringValues } from '../utils/trim_strings.js';
+import { getActorLabel } from '../utils/actor.js';
 import {
     VETERAN_FLIGHT_STATUSES,
     FLIGHT_BUSES,
@@ -428,7 +429,7 @@ export class Guardian {
 
     // Update metadata before save
     prepareForSave(user) {
-        const userName = user.firstName + ' ' + user.lastName;
+        const userName = getActorLabel(user);
         // Format timestamp as yyyy-MM-DDThh:mm:ssZ without milliseconds
         const now = new Date();
         const timestamp = now.toISOString().split('.')[0] + 'Z';
@@ -492,7 +493,7 @@ export class Guardian {
      * @param {Object} user - The user making the change (with firstName and lastName)
      */
     updateHistory(currentGuardian, user) {
-        const userName = user.firstName + ' ' + user.lastName;
+        const userName = getActorLabel(user);
         // Format timestamp as yyyy-MM-DDThh:mm:ssZ without milliseconds
         const now = new Date();
         const timestamp = now.toISOString().split('.')[0] + 'Z';

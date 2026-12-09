@@ -9,6 +9,7 @@ import { VALID_BUSES } from '../models/flight_detail.js';
 import { dbFetch, DatabaseSessionError, stableDatabaseError } from '../utils/db.js';
 import { buildCouchDocumentUrl, buildCouchDocumentUrlOrRespond } from '../utils/document_id.js';
 import { trimIfString } from '../utils/trim_strings.js';
+import { getActorLabel } from '../utils/actor.js';
 
 const dbUrl = process.env.DB_URL;
 const dbName = process.env.DB_NAME;
@@ -249,7 +250,7 @@ async function updateVeteranGuardianReference(veteranId, guardianId, guardianNam
         updatedVeteran.guardian.pref_notes = currentVeteran.guardian.pref_notes;
 
         // Update guardian reference based on action
-        const userName = `${user.firstName} ${user.lastName}`;
+        const userName = getActorLabel(user);
         if (action === 'add') {
             updatedVeteran.guardian.id = guardianId;
             updatedVeteran.guardian.name = guardianName;
@@ -436,7 +437,7 @@ export async function updateGuardian(req, res) {
         const now = new Date();
         const timestamp = now.toISOString().split('.')[0] + 'Z';
         const guardianName = constructGuardianFullName(updatedGuardian.name);
-        const userName = `${req.user.firstName} ${req.user.lastName}`;
+        const userName = getActorLabel(req.user);
         const errors = [];
         
         // Process added veterans
@@ -734,7 +735,7 @@ export async function updateGuardianSeat(req, res) {
         if (!doc.flight.history) {
             doc.flight.history = [];
         }
-        const userName = req.user.firstName + ' ' + req.user.lastName;
+        const userName = getActorLabel(req.user);
         const timestamp = new Date().toISOString().split('.')[0] + 'Z';
         doc.flight.history.push({
             id: timestamp,
@@ -901,7 +902,7 @@ export async function updateGuardianBus(req, res) {
         if (!doc.flight.history) {
             doc.flight.history = [];
         }
-        const userName = req.user.firstName + ' ' + req.user.lastName;
+        const userName = getActorLabel(req.user);
         const timestamp = new Date().toISOString().split('.')[0] + 'Z';
         doc.flight.history.push({
             id: timestamp,
@@ -1008,7 +1009,7 @@ async function patchGuardianField(req, res, config) {
         const oldValue = getNestedValue(doc, config.docPath);
         setNestedValue(doc, config.docPath, value);
 
-        const userName = req.user.firstName + ' ' + req.user.lastName;
+        const userName = getActorLabel(req.user);
         const timestamp = new Date().toISOString().split('.')[0] + 'Z';
         const historyPath = 'flight.history';
         const history = getNestedValue(doc, historyPath);

@@ -1,4 +1,5 @@
 import { trimStringValues } from '../utils/trim_strings.js';
+import { getActorLabel } from '../utils/actor.js';
 
 /**
  * Base model for website applications awaiting review.
@@ -152,13 +153,7 @@ function legacyGender(value) {
 }
 
 function userName(user) {
-    if (!user) {
-        return '';
-    }
-    if (typeof user === 'string') {
-        return user;
-    }
-    return [user.firstName, user.lastName].filter(Boolean).join(' ');
+    return getActorLabel(user);
 }
 
 export class ReviewApplication {
