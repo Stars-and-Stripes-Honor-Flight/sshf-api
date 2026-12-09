@@ -168,7 +168,7 @@ export async function createFlight(req, res) {
         const flight = new Flight(req.body);
         // Set completed to false by default for new flights
         flight.completed = false;
-        flight.prepareForSave(req.user);
+        flight.prepareForCreate(req.user);
         flight.validate();
         delete flight._id;
         delete flight._rev;

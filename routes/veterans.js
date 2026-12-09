@@ -60,7 +60,7 @@ const dbBase = `${dbUrl}/${dbName}`;
 export async function createVeteran(req, res) {
     try {
         const veteran = new Veteran(req.body);
-        veteran.prepareForSave(req.user);
+        veteran.prepareForCreate(req.user);
         veteran.validate();
         delete veteran._id;
         delete veteran._rev;

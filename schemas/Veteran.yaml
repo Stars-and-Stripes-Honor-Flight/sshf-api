@@ -294,6 +294,8 @@ properties:
         enum: ['None', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL']
   metadata:
     type: object
+    readOnly: true
+    description: 'Set by the server from the signed-in user and clock; client values are ignored'
     properties:
       created_at:
         type: string
