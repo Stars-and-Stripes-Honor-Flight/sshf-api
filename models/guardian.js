@@ -441,6 +441,13 @@ export class Guardian {
         }
     }
 
+    // History lines are written only by the server; a new record starts with none.
+    resetHistory() {
+        this.flight.history = [];
+        this.veteran.history = [];
+        this.call.history = [];
+    }
+
     /**
      * Updates history arrays when tracked properties change.
      * 
