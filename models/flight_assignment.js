@@ -301,6 +301,7 @@ export class AddVeteransResult {
         };
         this.failed = [];
         this.errors = [];
+        this.skipped = [];
     }
 
     incrementVeterans(id) {
@@ -333,6 +334,18 @@ export class AddVeteransResult {
     }
 
     /**
+     * Records a paired document that was left unchanged. Skips do not affect
+     * the status code.
+     */
+    addSkipped({ id, type, reason }) {
+        this.skipped.push({
+            id: typeof id === 'string' ? id : '',
+            type: type === 'guardian' ? 'guardian' : 'veteran',
+            reason: typeof reason === 'string' ? reason : ''
+        });
+    }
+
+    /**
      * 200 when every save succeeded.
      * 409 when any document conflict remains after the route's single retry.
      * 500 when a save failed for any other reason.
@@ -348,7 +361,7 @@ export class AddVeteransResult {
     }
 
     toJSON() {
-        return {
+        const json = {
             added: this.added,
             saved: {
                 veterans: [...this.saved.veterans],
@@ -357,6 +370,10 @@ export class AddVeteransResult {
             failed: this.failed.map((item) => ({ ...item })),
             errors: [...this.errors]
         };
+        if (this.skipped.length > 0) {
+            json.skipped = this.skipped.map((item) => ({ ...item }));
+        }
+        return json;
     }
 }
 
