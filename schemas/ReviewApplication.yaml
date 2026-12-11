@@ -29,7 +29,7 @@ properties:
   date_time:
     type: string
     readOnly: true
-    description: 'Submission timestamp from the online form'
+    description: 'Submission timestamp set by the server at intake (UTC)'
   app_date:
     type: string
     readOnly: true

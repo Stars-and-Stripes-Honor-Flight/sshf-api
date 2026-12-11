@@ -186,6 +186,15 @@ describe('VeteranApplication Model', () => {
             expect(veteran).to.be.instanceof(Veteran);
         });
 
+        it('should take app_date from server-set created_at, not a stored date_time', () => {
+            const app = VeteranApplication.fromCouchDoc(buildRawVeteranAppFixture({
+                date_time: '2001-01-01 00:00:00',
+                metadata: { created_at: '2026-06-15T15:04:05Z', created_by: 'Online App' }
+            }));
+            const veteran = app.toVeteran(null, acceptUser);
+            expect(veteran.app_date).to.equal('2026-06-15');
+        });
+
         it('should map all accept fields for a new record', () => {
             const app = VeteranApplication.fromCouchDoc(buildRawVeteranAppFixture());
             const veteran = app.toVeteran(null, acceptUser);

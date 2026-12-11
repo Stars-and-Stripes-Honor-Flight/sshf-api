@@ -473,9 +473,12 @@ describe('ReviewApplication Model', () => {
             expect(app.date_time).to.match(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
         });
 
-        it('should keep provided date_time when present', () => {
+        it('should ignore provided date_time and use the server clock', () => {
             const app = ReviewApplication.fromIntakePayload(buildRawVeteranFixture());
-            expect(app.date_time).to.equal('2024-03-05 14:22:01');
+            expect(app.date_time).to.match(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+            expect(app.date_time).to.not.equal('2024-03-05 14:22:01');
+            expect(app.app_date).to.equal(app.metadata.created_at.substring(0, 10));
+            expect(app.toCouchDoc().date_time).to.equal(app.date_time);
         });
     });
 

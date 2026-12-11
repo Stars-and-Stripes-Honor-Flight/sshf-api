@@ -140,7 +140,9 @@ function parseLimit(rawLimit) {
  *       payload. Requires a Google-signed service-account ID token whose email is
  *       listed in REVIEW_INTAKE_SERVICE_ACCOUNTS. Legacy credential fields
  *       (cburi, cbusr, cbpwd) and full_message are stripped before storage. The
- *       application is stored with app_status "New". Intake is permissive: only
+ *       application is stored with app_status "New". Any date_time in the
+ *       payload is ignored; the server stamps the submission time, which sets
+ *       the application date used for waitlist order. Intake is permissive: only
  *       `type` (VeteranApp or GuardianApp) is required; incomplete form payloads
  *       are stored as-is for reviewers to fix in the UI. Logistics model
  *       validation runs only on accept.
