@@ -284,9 +284,8 @@ export class ReviewApplication {
         delete source._id;
         delete source._rev;
         delete source.acceptedAsRev;
-        if (!source.date_time) {
-            source.date_time = nowLegacyDateTime();
-        }
+        // Waitlist order uses this date, so the submitter must not choose it.
+        source.date_time = nowLegacyDateTime();
 
         const timestamp = nowTimestamp();
         const app = new this({
@@ -481,7 +480,9 @@ export class ReviewApplication {
             phone_mbl: this.address.phone_mbl,
             email: this.address.email
         };
-        doc.app_date = this.app_date;
+        // metadata.created_at is stamped by the server at intake and kept on
+        // every edit; date_time on older documents may be client-supplied.
+        doc.app_date = toAppDate(this.metadata.created_at) || this.app_date;
         doc.birth_date = this.birth_date;
         doc.gender = this.gender;
         doc.emerg_contact = {

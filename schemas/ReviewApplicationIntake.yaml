@@ -13,7 +13,7 @@ properties:
     description: 'Application type'
   date_time:
     type: string
-    description: 'Submission timestamp (defaults to now if omitted)'
+    description: 'Ignored. The server always sets the submission timestamp to the current UTC time.'
   ip_address:
     type: string
     description: 'Submitter IP address'
