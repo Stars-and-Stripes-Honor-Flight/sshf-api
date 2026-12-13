@@ -23,6 +23,9 @@ jobs:
           - os: windows-latest
             node-version: '24'
 
+    permissions:
+      contents: read
+
     steps:
     - uses: actions/checkout@v4
 
