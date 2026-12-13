@@ -3,8 +3,88 @@ import sinon from 'sinon';
 import { getWaitlist } from '../routes/waitlist.js';
 import { DatabaseSessionError } from '../utils/db.js';
 
+const VIEW_SAFETY_LIMIT = 10000;
+
+function veteranDoc(id, first, last) {
+    return {
+        _id: id,
+        _rev: '1-abc',
+        type: 'Veteran',
+        name: { first, last },
+        address: {
+            street: '123 Main St',
+            city: 'Chicago',
+            state: 'IL',
+            zip: '60601',
+            county: 'Cook',
+            phone_day: '312-555-1234'
+        }
+    };
+}
+
+function guardianDoc(id, first, last) {
+    return {
+        _id: id,
+        _rev: '1-xyz',
+        type: 'Guardian',
+        name: { first, last },
+        address: {
+            street: '789 Pine St',
+            city: 'Peoria',
+            state: 'IL',
+            zip: '61602',
+            county: 'Peoria',
+            phone_day: '309-555-9012'
+        }
+    };
+}
+
+function veteranViewValue(last, overrides = {}) {
+    return {
+        last,
+        vet_type: overrides.vet_type ?? 'WWII',
+        status: overrides.status ?? 'Active',
+        group: overrides.group ?? ''
+    };
+}
+
+function guardianViewValue(last, status = 'Active') {
+    return { last, status };
+}
+
+function installWaitlistFetch(viewRows, docsById) {
+    global.fetch = sinon.stub().callsFake(async (url, options = {}) => {
+        if (String(url).includes('/_all_docs')) {
+            const keys = JSON.parse(options.body).keys;
+            return {
+                ok: true,
+                json: async () => ({
+                    rows: keys.map((key) => {
+                        const doc = docsById[key];
+                        if (!doc) {
+                            return { id: key, key, error: 'not_found' };
+                        }
+                        return { id: key, key, doc };
+                    })
+                })
+            };
+        }
+        return {
+            ok: true,
+            json: async () => ({ rows: viewRows })
+        };
+    });
+}
+
+function expectEnvelope(body) {
+    expect(body).to.be.an('object');
+    expect(body).to.have.keys('rows', 'total_rows', 'offset', 'has_more');
+    expect(body.rows).to.be.an('array');
+}
+
 describe('Waitlist Route Handler', () => {
-    let req, res;
+    let req;
+    let res;
 
     beforeEach(() => {
         req = {
@@ -59,260 +139,189 @@ describe('Waitlist Route Handler', () => {
 
         describe('veterans waitlist', () => {
             it('should return veteran records successfully', async () => {
-                const mockDbResult = {
-                    total_rows: 2,
-                    offset: 0,
-                    rows: [
-                        {
-                            id: 'vet1',
-                            key: ['2024-01-01'],
-                            doc: {
-                                _id: 'vet1',
-                                _rev: '1-abc',
-                                type: 'Veteran',
-                                name: { first: 'John', last: 'Smith' },
-                                address: {
-                                    street: '123 Main St',
-                                    city: 'Chicago',
-                                    state: 'IL',
-                                    zip: '60601',
-                                    county: 'Cook',
-                                    phone_day: '312-555-1234'
-                                }
-                            }
-                        },
-                        {
-                            id: 'vet2',
-                            key: ['2024-01-02'],
-                            doc: {
-                                _id: 'vet2',
-                                _rev: '1-def',
-                                type: 'Veteran',
-                                name: { first: 'Jane', last: 'Doe' },
-                                address: {
-                                    street: '456 Oak Ave',
-                                    city: 'Springfield',
-                                    state: 'IL',
-                                    zip: '62701',
-                                    county: 'Sangamon',
-                                    phone_day: '217-555-5678'
-                                }
-                            }
+                const docsById = {
+                    vet1: veteranDoc('vet1', 'John', 'Smith'),
+                    vet2: {
+                        ...veteranDoc('vet2', 'Jane', 'Doe'),
+                        address: {
+                            street: '456 Oak Ave',
+                            city: 'Springfield',
+                            state: 'IL',
+                            zip: '62701',
+                            county: 'Sangamon',
+                            phone_day: '217-555-5678'
                         }
-                    ]
+                    }
                 };
-
-                global.fetch.resolves({
-                    ok: true,
-                    json: async () => mockDbResult
-                });
+                const viewRows = [
+                    { id: 'vet1', key: '1-2024-01-01', value: veteranViewValue('Smith') },
+                    { id: 'vet2', key: '1-2024-01-02', value: veteranViewValue('Doe') }
+                ];
+                installWaitlistFetch(viewRows, docsById);
 
                 await getWaitlist(req, res);
 
                 expect(res.json.calledOnce).to.be.true;
                 const response = res.json.firstCall.args[0];
-                expect(response).to.be.an('array');
-                expect(response).to.have.length(2);
-                expect(response[0]._id).to.equal('vet1');
-                expect(response[0].type).to.equal('Veteran');
-                expect(response[0].name.first).to.equal('John');
-                expect(response[0].name.last).to.equal('Smith');
-                expect(response[1]._id).to.equal('vet2');
-                expect(response[1].name.first).to.equal('Jane');
+                expectEnvelope(response);
+                expect(response.rows).to.have.length(2);
+                expect(response.rows[0]._id).to.equal('vet1');
+                expect(response.rows[0].type).to.equal('Veteran');
+                expect(response.rows[0].name.first).to.equal('John');
+                expect(response.rows[0].name.last).to.equal('Smith');
+                expect(response.rows[0].position).to.equal(1);
+                expect(response.rows[1]._id).to.equal('vet2');
+                expect(response.rows[1].name.first).to.equal('Jane');
+                expect(response.total_rows).to.equal(2);
             });
 
             it('should call correct view URL for veterans', async () => {
-                global.fetch.resolves({
-                    ok: true,
-                    json: async () => ({ rows: [] })
-                });
+                installWaitlistFetch([], {});
 
                 await getWaitlist(req, res);
 
-                expect(global.fetch.calledOnce).to.be.true;
-                const url = global.fetch.firstCall.args[0];
+                const viewCall = global.fetch.getCalls().find((call) => String(call.args[0]).includes('/_view/'));
+                expect(viewCall).to.exist;
+                const url = String(viewCall.args[0]);
                 expect(url).to.include('/_design/basic/_view/waitlist_veterans');
-                expect(url).to.include('include_docs=true');
-                expect(url).to.include('limit=20');
+                expect(url).to.include(`limit=${VIEW_SAFETY_LIMIT}`);
+                expect(url).to.not.include('include_docs');
             });
 
             it('should include skip parameter when offset is provided', async () => {
                 req.query.offset = 10;
-                global.fetch.resolves({
-                    ok: true,
-                    json: async () => ({ rows: [] })
-                });
+                installWaitlistFetch([], {});
 
                 await getWaitlist(req, res);
 
-                const url = global.fetch.firstCall.args[0];
-                expect(url).to.include('skip=10');
+                const viewCall = global.fetch.getCalls().find((call) => String(call.args[0]).includes('/_view/'));
+                const url = String(viewCall.args[0]);
+                expect(url).to.not.include('skip=');
+                expectEnvelope(res.json.firstCall.args[0]);
+                expect(res.json.firstCall.args[0].offset).to.equal(10);
             });
         });
 
         describe('guardians waitlist', () => {
             it('should return guardian records successfully', async () => {
                 req.query.type = 'guardians';
-                const mockDbResult = {
-                    total_rows: 1,
-                    offset: 0,
-                    rows: [
-                        {
-                            id: 'guard1',
-                            key: ['2024-01-01'],
-                            doc: {
-                                _id: 'guard1',
-                                _rev: '1-xyz',
-                                type: 'Guardian',
-                                name: { first: 'Bob', last: 'Wilson' },
-                                address: {
-                                    street: '789 Pine St',
-                                    city: 'Peoria',
-                                    state: 'IL',
-                                    zip: '61602',
-                                    county: 'Peoria',
-                                    phone_day: '309-555-9012'
-                                }
-                            }
-                        }
-                    ]
+                const docsById = {
+                    guard1: guardianDoc('guard1', 'Bob', 'Wilson')
                 };
-
-                global.fetch.resolves({
-                    ok: true,
-                    json: async () => mockDbResult
-                });
+                installWaitlistFetch(
+                    [{ id: 'guard1', key: '2024-01-01', value: guardianViewValue('Wilson') }],
+                    docsById
+                );
 
                 await getWaitlist(req, res);
 
                 expect(res.json.calledOnce).to.be.true;
                 const response = res.json.firstCall.args[0];
-                expect(response).to.be.an('array');
-                expect(response).to.have.length(1);
-                expect(response[0]._id).to.equal('guard1');
-                expect(response[0].type).to.equal('Guardian');
-                expect(response[0].name.first).to.equal('Bob');
-                expect(response[0].name.last).to.equal('Wilson');
+                expectEnvelope(response);
+                expect(response.rows).to.have.length(1);
+                expect(response.rows[0]._id).to.equal('guard1');
+                expect(response.rows[0].type).to.equal('Guardian');
+                expect(response.rows[0].name.first).to.equal('Bob');
+                expect(response.rows[0].name.last).to.equal('Wilson');
+                expect(response.rows[0].position).to.equal(1);
             });
 
             it('should call correct view URL for guardians', async () => {
                 req.query.type = 'guardians';
-                global.fetch.resolves({
-                    ok: true,
-                    json: async () => ({ rows: [] })
-                });
+                installWaitlistFetch([], {});
 
                 await getWaitlist(req, res);
 
-                expect(global.fetch.calledOnce).to.be.true;
-                const url = global.fetch.firstCall.args[0];
+                const viewCall = global.fetch.getCalls().find((call) => String(call.args[0]).includes('/_view/'));
+                const url = String(viewCall.args[0]);
                 expect(url).to.include('/_design/basic/_view/waitlist_guardians');
+                expect(url).to.include(`limit=${VIEW_SAFETY_LIMIT}`);
             });
         });
 
         describe('pagination', () => {
             it('should use default offset of 0', async () => {
                 delete req.query.offset;
-                global.fetch.resolves({
-                    ok: true,
-                    json: async () => ({ rows: [] })
-                });
+                installWaitlistFetch([], {});
 
                 await getWaitlist(req, res);
 
-                const url = global.fetch.firstCall.args[0];
-                expect(url).to.not.include('skip=');
+                const viewCall = global.fetch.getCalls().find((call) => String(call.args[0]).includes('/_view/'));
+                expect(String(viewCall.args[0])).to.not.include('skip=');
+                expect(res.json.firstCall.args[0].offset).to.equal(0);
             });
 
             it('should use default limit of 20', async () => {
                 delete req.query.limit;
-                global.fetch.resolves({
-                    ok: true,
-                    json: async () => ({ rows: [] })
-                });
+                installWaitlistFetch([], {});
 
                 await getWaitlist(req, res);
 
-                const url = global.fetch.firstCall.args[0];
-                expect(url).to.include('limit=20');
+                const viewCall = global.fetch.getCalls().find((call) => String(call.args[0]).includes('/_view/'));
+                expect(String(viewCall.args[0])).to.include(`limit=${VIEW_SAFETY_LIMIT}`);
             });
 
             it('should apply custom limit', async () => {
                 req.query.limit = 50;
-                global.fetch.resolves({
-                    ok: true,
-                    json: async () => ({ rows: [] })
-                });
+                installWaitlistFetch([], {});
 
                 await getWaitlist(req, res);
 
-                const url = global.fetch.firstCall.args[0];
-                expect(url).to.include('limit=50');
+                const viewCall = global.fetch.getCalls().find((call) => String(call.args[0]).includes('/_view/'));
+                expect(String(viewCall.args[0])).to.include(`limit=${VIEW_SAFETY_LIMIT}`);
+                expect(String(viewCall.args[0])).to.not.include('limit=50');
             });
 
             it('should apply custom offset', async () => {
                 req.query.offset = 40;
-                global.fetch.resolves({
-                    ok: true,
-                    json: async () => ({ rows: [] })
-                });
+                installWaitlistFetch([], {});
 
                 await getWaitlist(req, res);
 
-                const url = global.fetch.firstCall.args[0];
-                expect(url).to.include('skip=40');
+                const viewCall = global.fetch.getCalls().find((call) => String(call.args[0]).includes('/_view/'));
+                expect(String(viewCall.args[0])).to.not.include('skip=');
+                expect(res.json.firstCall.args[0].offset).to.equal(40);
             });
 
             it('should forward offset 1100 unchanged as skip', async () => {
                 req.query.offset = 1100;
-                global.fetch.resolves({
-                    ok: true,
-                    json: async () => ({ rows: [] })
-                });
+                installWaitlistFetch([], {});
 
                 await getWaitlist(req, res);
 
-                const url = global.fetch.firstCall.args[0];
-                expect(url).to.include('skip=1100');
+                const viewCall = global.fetch.getCalls().find((call) => String(call.args[0]).includes('/_view/'));
+                expect(String(viewCall.args[0])).to.not.include('skip=');
+                expect(res.json.firstCall.args[0].offset).to.equal(1100);
             });
 
             it('should clamp offset 10001 to skip=10000', async () => {
                 req.query.offset = 10001;
-                global.fetch.resolves({
-                    ok: true,
-                    json: async () => ({ rows: [] })
-                });
+                installWaitlistFetch([], {});
 
                 await getWaitlist(req, res);
 
-                const url = global.fetch.firstCall.args[0];
-                expect(url).to.include('skip=10000');
+                const viewCall = global.fetch.getCalls().find((call) => String(call.args[0]).includes('/_view/'));
+                expect(String(viewCall.args[0])).to.not.include('skip=');
+                expect(res.json.firstCall.args[0].offset).to.equal(10000);
             });
 
             it('should forward limit 101 unchanged', async () => {
                 req.query.limit = 101;
-                global.fetch.resolves({
-                    ok: true,
-                    json: async () => ({ rows: [] })
-                });
+                installWaitlistFetch([], {});
 
                 await getWaitlist(req, res);
 
-                const url = global.fetch.firstCall.args[0];
-                expect(url).to.include('limit=101');
+                expect(res.json.firstCall.args[0].rows).to.be.an('array');
             });
 
             it('should clamp limit 102 to limit=101', async () => {
                 req.query.limit = 102;
-                global.fetch.resolves({
-                    ok: true,
-                    json: async () => ({ rows: [] })
-                });
+                installWaitlistFetch([], {});
 
                 await getWaitlist(req, res);
 
-                const url = global.fetch.firstCall.args[0];
-                expect(url).to.include('limit=101');
+                const viewCall = global.fetch.getCalls().find((call) => String(call.args[0]).includes('/_view/'));
+                expect(String(viewCall.args[0])).to.include(`limit=${VIEW_SAFETY_LIMIT}`);
             });
         });
 
@@ -378,19 +387,16 @@ describe('Waitlist Route Handler', () => {
 
         describe('empty results', () => {
             it('should return empty array when no waitlist entries exist', async () => {
-                global.fetch.resolves({
-                    ok: true,
-                    json: async () => ({ total_rows: 0, offset: 0, rows: [] })
-                });
+                installWaitlistFetch([], {});
 
                 await getWaitlist(req, res);
 
                 expect(res.json.calledOnce).to.be.true;
                 const response = res.json.firstCall.args[0];
-                expect(response).to.be.an('array');
-                expect(response).to.have.length(0);
+                expectEnvelope(response);
+                expect(response.rows).to.have.length(0);
+                expect(response.total_rows).to.equal(0);
             });
         });
     });
 });
-

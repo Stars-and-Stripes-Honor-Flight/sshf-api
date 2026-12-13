@@ -379,7 +379,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('documents possible matches for an application under review', () => {
-        expect(specs.info.version).to.equal('2.1.0');
+        expect(specs.info.version).to.equal('2.2.0');
 
         const operation = specs.paths['/review/applications/{id}/possible-matches']?.get;
         expect(operation, 'missing GET /review/applications/{id}/possible-matches').to.be.an('object');
@@ -524,7 +524,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('documents GET /dashboard in 2.1.0 with Dashboard and records:read', () => {
-        expect(specs.info.version).to.equal('2.1.0');
+        expect(specs.info.version).to.equal('2.2.0');
 
         const operation = specs.paths['/dashboard']?.get;
         expect(operation, 'missing GET /dashboard').to.be.an('object');
@@ -578,7 +578,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('documents structured search under 2.1.0 with records:read and the three schemas', () => {
-        expect(specs.info.version).to.equal('2.1.0');
+        expect(specs.info.version).to.equal('2.2.0');
 
         function schemaNamed(name) {
             const schema = specs.components?.schemas?.[name];

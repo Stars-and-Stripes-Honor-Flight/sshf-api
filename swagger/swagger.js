@@ -65,7 +65,7 @@ const definition = {
   openapi: '3.0.0',
   info: {
     title: 'SSHF API',
-    version: '2.1.0',
+    version: '2.2.0',
     description: 'API for managing veterans documents with Google authentication',
   },
   servers: getServers(),
@@ -153,7 +153,8 @@ const definition = {
       'Dashboard',
       'SearchCatalog',
       'StructuredSearchRequest',
-      'StructuredSearchResults'
+      'StructuredSearchResults',
+      'WaitlistResults'
     )
   },
   security: [

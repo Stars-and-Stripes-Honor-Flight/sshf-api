@@ -1,0 +1,44 @@
+type: object
+required:
+  - rows
+  - total_rows
+  - offset
+  - has_more
+properties:
+  rows:
+    type: array
+    description: >-
+      Waitlist entries for this page in global waitlist order. Each row includes
+      a computed position (1-based index in the full waitlist view order before
+      paging). position is not persisted on the document.
+    items:
+      oneOf:
+        - allOf:
+            - $ref: '#/components/schemas/Veteran'
+            - type: object
+              required:
+                - position
+              properties:
+                position:
+                  type: integer
+                  minimum: 1
+                  description: Global position in the waitlist view (not stored in CouchDB)
+        - allOf:
+            - $ref: '#/components/schemas/Guardian'
+            - type: object
+              required:
+                - position
+              properties:
+                position:
+                  type: integer
+                  minimum: 1
+                  description: Global position in the waitlist view (not stored in CouchDB)
+  total_rows:
+    type: integer
+    description: Total waitlist entries matching the active filters (before paging)
+  offset:
+    type: integer
+    description: Zero-based offset into the filtered waitlist used for this page
+  has_more:
+    type: boolean
+    description: True when additional filtered rows exist after this page

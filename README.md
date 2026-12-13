@@ -101,6 +101,8 @@ Parity comparer and deny-list tests are included in `npm test`. They do not cont
 
 View and list source for `_design/basic` is under `couchdb/design/basic/`. The review applications view (`new_apps`) is under `couchdb/design/hf-app-review/`. Duplicate matching for review applications uses the additive `match_by_last_name` and `match_by_phone` views in both design documents. Deploy with `npm run deploy-design` (dry run by default, `basic`). Use `--design hf-app-review` for the review database (`DEV_REVIEW_DB_NAME` / `PRD_REVIEW_DB_NAME`). Use `--apply --env dev` or `--apply --env prd` to write; see `scripts/design/README.md`. **Changing a view rebuilds its index** in CouchDB after deploy.
 
+**GET /waitlist (API 2.2.0+):** deploy the updated `basic` design so `waitlist_veterans` and `waitlist_guardians` emit filter metadata in view values, then allow those views to finish reindexing before rolling out the API build. The handler reads the full waitlist view (up to 10,000 keys) and filters in the API layer.
+
 Reviewers with `applications:review` can call **`GET /review/applications/{id}/possible-matches`** to load scored duplicate candidates from the logistics and review databases. The handler queries at most **100 rows per view key** (last name and each phone); extra documents sharing that key are not retrieved. Set `MATCH_PROMPT_THRESHOLD` to control the minimum score (default 50).
 
 ### Data parity harness (optional, live databases)
