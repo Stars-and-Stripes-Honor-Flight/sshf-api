@@ -224,5 +224,137 @@ describe('WaitlistRequest', () => {
             });
         });
     });
+
+    describe('filters', () => {
+        const WAITLIST_STATUSES = [
+            'Active',
+            'Future-Fall',
+            'Future-Spring',
+            'Future-PostRestriction'
+        ];
+
+        it('defaults lastname, lastnameKey, vet_type, group, and status to empty strings', () => {
+            const request = new WaitlistRequest({ type: 'veterans' });
+
+            expect(request.lastname).to.equal('');
+            expect(request.lastnameKey).to.equal('');
+            expect(request.vet_type).to.equal('');
+            expect(request.group).to.equal('');
+            expect(request.status).to.equal('');
+        });
+
+        it('keeps the raw lastname and stores a normalized lastnameKey', () => {
+            const request = new WaitlistRequest({
+                type: 'veterans',
+                lastname: "  O'B. rien  "
+            });
+
+            expect(request.lastname).to.equal("  O'B. rien  ");
+            expect(request.lastnameKey).to.equal('obrien');
+        });
+
+        it('normalizes an o\'b prefix by stripping punctuation and lowercasing', () => {
+            expect(new WaitlistRequest({ type: 'veterans', lastname: "o'b" }).lastnameKey)
+                .to.equal('ob');
+            expect(new WaitlistRequest({ type: 'veterans', lastname: 'O. Brien' }).lastnameKey)
+                .to.equal('obrien');
+            expect(new WaitlistRequest({ type: 'veterans', lastname: 'O Brien' }).lastnameKey)
+                .to.equal('obrien');
+        });
+
+        it('does not strip hyphens while normalizing lastname', () => {
+            expect(new WaitlistRequest({ type: 'veterans', lastname: 'O-Brien' }).lastnameKey)
+                .to.equal('o-brien');
+        });
+
+        it('stores vet_type, group, and status from the query', () => {
+            const request = new WaitlistRequest({
+                type: 'veterans',
+                vet_type: 'WWII',
+                group: 'North',
+                status: 'Future-Fall'
+            });
+
+            expect(request.vet_type).to.equal('WWII');
+            expect(request.group).to.equal('North');
+            expect(request.status).to.equal('Future-Fall');
+            expect(request.validate().valid).to.equal(true);
+        });
+
+        for (const status of WAITLIST_STATUSES) {
+            it(`accepts waitlist status ${status}`, () => {
+                const veterans = new WaitlistRequest({ type: 'veterans', status });
+                const guardians = new WaitlistRequest({ type: 'guardians', status });
+
+                expect(veterans.validate().valid).to.equal(true);
+                expect(guardians.validate().valid).to.equal(true);
+            });
+        }
+
+        it('accepts guardians with lastname and status', () => {
+            const request = new WaitlistRequest({
+                type: 'guardians',
+                lastname: "o'b",
+                status: 'Active'
+            });
+            const result = request.validate();
+
+            expect(result.valid).to.equal(true);
+            expect(request.lastnameKey).to.equal('ob');
+        });
+
+        it('accepts an unknown veteran vet_type as a filter value', () => {
+            const request = new WaitlistRequest({ type: 'veterans', vet_type: 'Modern' });
+
+            expect(request.vet_type).to.equal('Modern');
+            expect(request.validate().valid).to.equal(true);
+        });
+
+        it('accepts empty vet_type and group for guardians', () => {
+            const request = new WaitlistRequest({
+                type: 'guardians',
+                vet_type: '',
+                group: ''
+            });
+
+            expect(request.validate().valid).to.equal(true);
+        });
+
+        it('rejects guardians when vet_type is set', () => {
+            const result = new WaitlistRequest({
+                type: 'guardians',
+                vet_type: 'WWII'
+            }).validate();
+
+            expect(result.valid).to.equal(false);
+            expect(result.error).to.be.a('string');
+            expect(result.error).to.match(/vet_type/);
+            expect(result.error).to.match(/guardian/i);
+        });
+
+        it('rejects guardians when group is set', () => {
+            const result = new WaitlistRequest({
+                type: 'guardians',
+                group: 'North'
+            }).validate();
+
+            expect(result.valid).to.equal(false);
+            expect(result.error).to.match(/group/);
+            expect(result.error).to.match(/guardian/i);
+        });
+
+        for (const status of ['Flown', 'Removed', 'Deceased', 'active', 'WWII']) {
+            it(`rejects status ${status}`, () => {
+                const result = new WaitlistRequest({ type: 'veterans', status }).validate();
+
+                expect(result.valid).to.equal(false);
+                expect(result.error).to.match(/status/i);
+                expect(result.error).to.match(/Active/);
+                expect(result.error).to.match(/Future-Fall/);
+                expect(result.error).to.match(/Future-Spring/);
+                expect(result.error).to.match(/Future-PostRestriction/);
+            });
+        }
+    });
 });
 

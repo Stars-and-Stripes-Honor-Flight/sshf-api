@@ -642,4 +642,84 @@ describe('OpenAPI spec generation', () => {
             'is', 'is_not', 'is_empty', 'is_not_empty'
         ]);
     });
+
+    it('documents GET /waitlist as WaitlistResults with filters and row position', () => {
+        function findSchemaProperty(node, propertyName, seen = new Set()) {
+            if (!node || typeof node !== 'object' || seen.has(node)) {
+                return null;
+            }
+            seen.add(node);
+            if (node.properties && Object.prototype.hasOwnProperty.call(node.properties, propertyName)) {
+                return node.properties[propertyName];
+            }
+            for (const value of Object.values(node)) {
+                if (Array.isArray(value)) {
+                    for (const item of value) {
+                        const found = findSchemaProperty(item, propertyName, seen);
+                        if (found) {
+                            return found;
+                        }
+                    }
+                } else if (value && typeof value === 'object') {
+                    const found = findSchemaProperty(value, propertyName, seen);
+                    if (found) {
+                        return found;
+                    }
+                }
+            }
+            return null;
+        }
+
+        const operation = specs.paths['/waitlist']?.get;
+        expect(operation, 'missing GET /waitlist').to.be.an('object');
+        const byName = Object.fromEntries((operation.parameters || []).map((param) => [param.name, param]));
+
+        for (const name of ['type', 'offset', 'limit', 'lastname', 'vet_type', 'group', 'status']) {
+            expect(byName[name], `missing query param ${name}`).to.be.an('object');
+            expect(byName[name].in).to.equal('query');
+        }
+        expect(byName.type.required).to.equal(true);
+        for (const name of ['lastname', 'vet_type', 'group', 'status']) {
+            expect(byName[name].required).to.not.equal(true);
+        }
+
+        expect(byName.lastname.description || '').to.match(/prefix/i);
+        expect(byName.vet_type.description || '').to.match(/WWII/);
+        expect(byName.vet_type.description || '').to.match(/blank|missing/i);
+        expect(byName.status.schema.enum).to.deep.equal([
+            'Active',
+            'Future-Fall',
+            'Future-Spring',
+            'Future-PostRestriction'
+        ]);
+
+        const described = [
+            byName.vet_type.description,
+            byName.group.description,
+            operation.responses['400']?.description
+        ].filter(Boolean).join(' ');
+        expect(described).to.match(/guardian/i);
+        expect(operation.responses['400'].description).to.match(/status/i);
+
+        expect(operation.responses['200'].content['application/json'].schema.$ref)
+            .to.equal('#/components/schemas/WaitlistResults');
+
+        const schema = specs.components?.schemas?.WaitlistResults;
+        expect(schema, 'missing schema WaitlistResults').to.be.an('object');
+        expect(schema.type).to.equal('object');
+        expect(schema.required).to.include.members(['rows', 'total_rows', 'offset', 'has_more']);
+        expect(schema.properties.rows.type).to.equal('array');
+        expect(schema.properties.total_rows.type).to.equal('integer');
+        expect(schema.properties.offset.type).to.equal('integer');
+        expect(schema.properties.has_more.type).to.equal('boolean');
+
+        const rowsJson = JSON.stringify(schema.properties.rows);
+        expect(rowsJson).to.include('#/components/schemas/Veteran');
+        expect(rowsJson).to.include('#/components/schemas/Guardian');
+
+        const position = findSchemaProperty(schema.properties.rows, 'position');
+        expect(position, 'row position').to.be.an('object');
+        expect(position.type).to.equal('integer');
+        expect(position.minimum).to.equal(1);
+    });
 });

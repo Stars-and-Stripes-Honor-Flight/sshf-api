@@ -375,3 +375,192 @@ describe('waitlist veteran views', () => {
         });
     }
 });
+
+function withLast(doc, last) {
+    doc.name = { first: 'Fx', last };
+    return doc;
+}
+
+function valuesById(mapSource, docs) {
+    return Object.fromEntries(runView(mapSource, docs).map((row) => [row.id, row.value]));
+}
+
+describe('waitlist view values', () => {
+    const veteransMap = readFileSync(
+        join(repoRoot, 'couchdb/design/basic/views/waitlist_veterans/map.js'),
+        'utf8'
+    );
+    const activeMap = readFileSync(
+        join(repoRoot, 'couchdb/design/basic/views/waitlist_veterans_active/map.js'),
+        'utf8'
+    );
+    const guardiansMap = readFileSync(
+        join(repoRoot, 'couchdb/design/basic/views/waitlist_guardians/map.js'),
+        'utf8'
+    );
+
+    it('emits last, vet_type, status, and group for waitlist_veterans', () => {
+        const docs = [
+            withLast(veteran('val-wwii', {
+                vetType: 'WWII',
+                group: 'North',
+                status: 'Active'
+            }), 'Wwiiq'),
+            withLast(veteran('val-blank', {
+                vetType: '',
+                group: 'East',
+                status: 'Future-Fall'
+            }), ''),
+            withLast(veteran('val-null', {
+                vetType: null,
+                group: '',
+                status: 'Future-Spring'
+            }), 'Nullq'),
+            withLast(veteran('val-missing-type', {
+                vetType: undefined,
+                group: 'South',
+                status: 'Future-PostRestriction'
+            }), 'Missq')
+        ];
+
+        expect(valuesById(veteransMap, docs)).to.deep.equal({
+            'val-wwii': {
+                last: 'Wwiiq',
+                vet_type: 'WWII',
+                status: 'Active',
+                group: 'North'
+            },
+            'val-blank': {
+                last: '',
+                vet_type: '',
+                status: 'Future-Fall',
+                group: 'East'
+            },
+            'val-null': {
+                last: 'Nullq',
+                vet_type: '',
+                status: 'Future-Spring',
+                group: ''
+            },
+            'val-missing-type': {
+                last: 'Missq',
+                vet_type: '',
+                status: 'Future-PostRestriction',
+                group: 'South'
+            }
+        });
+    });
+
+    it('emits last as an empty string when name or name.last is missing and still emits the row', () => {
+        const missingName = veteran('val-noname', {
+            vetType: 'Korea',
+            group: 'East',
+            status: 'Active'
+        });
+        const missingLast = veteran('val-nolast', {
+            vetType: 'WWII',
+            group: 'North',
+            status: 'Future-Fall'
+        });
+        missingLast.name = { first: 'Fx' };
+
+        expect(valuesById(veteransMap, [missingName, missingLast])).to.deep.equal({
+            'val-noname': {
+                last: '',
+                vet_type: 'Korea',
+                status: 'Active',
+                group: 'East'
+            },
+            'val-nolast': {
+                last: '',
+                vet_type: 'WWII',
+                status: 'Future-Fall',
+                group: 'North'
+            }
+        });
+    });
+
+    it('keeps waitlist_veterans_active values as the flight group string', () => {
+        // flight-assignments.js reads row.value as a group string. This view
+        // stays a string when waitlist_veterans grows a value object.
+        const docs = [
+            veteran('active-blank-group', { group: '', status: 'Active' }),
+            veteran('active-north', { group: 'North', status: 'Active' })
+        ];
+        const values = valuesById(activeMap, docs);
+
+        expect(values).to.deep.equal({
+            'active-blank-group': '',
+            'active-north': 'North'
+        });
+        expect(values['active-north']).to.be.a('string');
+        expect(values['active-blank-group']).to.be.a('string');
+    });
+
+    it('emits last and status for waitlist_guardians without normalizing last', () => {
+        const docs = [
+            {
+                _id: 'guard-obrien',
+                type: 'Guardian',
+                name: { first: 'Gx', last: "O'Brien" },
+                app_date: '2020-01-01',
+                flight: { id: 'None', status: 'Active', group: 'North' },
+                veteran: { pairings: [] }
+            },
+            {
+                _id: 'guard-blank',
+                type: 'Guardian',
+                name: { first: 'Gx', last: '' },
+                app_date: '2020-02-01',
+                flight: { id: 'None', status: 'Future-Fall', group: '' },
+                veteran: { pairings: [] }
+            }
+        ];
+
+        expect(valuesById(guardiansMap, docs)).to.deep.equal({
+            'guard-obrien': { last: "O'Brien", status: 'Active' },
+            'guard-blank': { last: '', status: 'Future-Fall' }
+        });
+    });
+
+    it('keeps waitlist_guardians keys as the application date', () => {
+        const docs = [
+            {
+                _id: 'guard-obrien',
+                type: 'Guardian',
+                name: { first: 'Gx', last: "O'Brien" },
+                app_date: '2020-01-01',
+                flight: { id: 'None', status: 'Active', group: 'North' },
+                veteran: { pairings: [] }
+            },
+            {
+                _id: 'guard-blank',
+                type: 'Guardian',
+                name: { first: 'Gx', last: '' },
+                app_date: '2020-02-01',
+                flight: { id: 'None', status: 'Future-Fall', group: '' },
+                veteran: { pairings: [] }
+            }
+        ];
+        const rows = runView(guardiansMap, docs);
+
+        expect(rows.map((row) => [row.id, row.key])).to.deep.equal([
+            ['guard-obrien', '2020-01-01'],
+            ['guard-blank', '2020-02-01']
+        ]);
+    });
+
+    it('emits an empty guardian last name when name is missing and still emits the row', () => {
+        const doc = {
+            _id: 'guard-noname',
+            type: 'Guardian',
+            app_date: '2020-03-01',
+            flight: { id: 'None', status: 'Future-Spring', group: '' },
+            veteran: { pairings: [] }
+        };
+
+        expect(valuesById(guardiansMap, [doc])).to.deep.equal({
+            'guard-noname': { last: '', status: 'Future-Spring' }
+        });
+    });
+});
