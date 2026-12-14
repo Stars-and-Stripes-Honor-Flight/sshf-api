@@ -291,9 +291,9 @@ export async function createReviewApplication(req, res) {
  *         schema:
  *           type: integer
  *           minimum: 1
- *           maximum: 500
+ *           maximum: 100
  *           default: 25
- *         description: Maximum number of rows to return (clamped to 1-500)
+ *         description: Maximum number of rows to return (clamped to 1-100; non-numeric or below 1 use the default 25)
  *       - in: query
  *         name: offset
  *         schema:

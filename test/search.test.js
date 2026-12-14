@@ -1,7 +1,7 @@
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { getSearch } from '../routes/search.js';
-import { SearchRequest } from '../models/search_request.js';
+import { PHONE_FETCH_LIMIT, SearchRequest } from '../models/search_request.js';
 
 describe('Search Route', () => {
     let req, res, next;
@@ -143,7 +143,7 @@ describe('Search Route', () => {
 
             const fetchUrl = global.fetch.firstCall.args[0];
             expect(fetchUrl).to.include('/_design/basic/_view/all_by_scope_and_phone?');
-            expect(fetchUrl).to.include(`limit=${SearchRequest.PHONE_PREFILTER_FETCH_LIMIT}`);
+            expect(fetchUrl).to.include(`limit=${PHONE_FETCH_LIMIT}`);
             expect(fetchUrl).to.include(encodeURIComponent('["status","Active","Veteran","prefix","3125551212"]'));
         });
 

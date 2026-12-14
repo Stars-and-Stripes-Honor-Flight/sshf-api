@@ -18,7 +18,7 @@
  * before loading documents, and include_docs attaches the full document.
  *
  * Not covered here, because the caller does not choose skip and limit:
- * - GET /search phone post-filter uses SearchRequest.PHONE_PREFILTER_FETCH_LIMIT
+ * - GET /search phone reads use PHONE_FETCH_LIMIT
  * - GET /waitlist/veteran-groups always reads the whole view
  * - flight, export, and report views choose their own page size
  */

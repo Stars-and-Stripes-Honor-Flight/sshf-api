@@ -1,4 +1,4 @@
-export const MAX_PAGE_LIMIT = 101;
+export const MAX_PAGE_LIMIT = 100;
 export const MAX_PAGE_OFFSET = 10000;
 
 function parseStrictNonNegativeInt(rawValue) {

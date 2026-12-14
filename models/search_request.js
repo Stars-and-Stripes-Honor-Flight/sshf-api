@@ -148,7 +148,6 @@ function buildNamePlan(fields) {
 }
 
 export class SearchRequest {
-    static PHONE_PREFILTER_FETCH_LIMIT = PHONE_FETCH_LIMIT;
     static DEFAULT_LIMIT = 25;
 
     constructor(data = {}) {
@@ -206,31 +205,9 @@ export class SearchRequest {
         return buildNamePlan(fields);
     }
 
-    getViewName() {
-        const plan = this.plan();
-        if (plan.path === 'phone') {
-            return plan.view;
-        }
-        return plan.listView;
-    }
-
-    toQueryParams() {
-        const plan = this.plan();
-        if (plan.path !== 'name') {
-            return '';
-        }
-        const params = new URLSearchParams();
-        params.append('limit', plan.couchLimit);
-        params.append('startkey', JSON.stringify(plan.listStart));
-        params.append('endkey', JSON.stringify(plan.listEnd));
-        params.append('reduce', 'false');
-        if (plan.offset > 0) {
-            params.append('skip', plan.offset);
-        }
-        return params.toString();
-    }
-
     toJSON() {
+        const plan = this.plan();
+        const viewName = plan.path === 'phone' ? plan.view : plan.listView;
         return {
             limit: this.limit,
             offset: this.offset,
@@ -239,7 +216,7 @@ export class SearchRequest {
             status: this.status,
             flight: this.flight,
             phone_num: this.phone_num,
-            viewName: this.getViewName()
+            viewName
         };
     }
 }

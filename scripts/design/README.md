@@ -10,6 +10,8 @@ For `GET /search` paging and phone search, deploy `--design basic` when `all_by_
 
 For `GET /recent-activity` paging and filters, deploy `--design basic` when any of the five `admin_recent_*` map functions change (adds raw `last` to emitted values). That updates the entire `_design/basic` document and rebuilds all basic view indexes (24 views); schedule off-hours when possible, wait for indexes to finish, then deploy the API.
 
+For paging cleanup (issue #244), deploy the API that no longer queries the legacy phone prefilter view first (order is not critical). A dry run of `npm run deploy-design -- --design basic` should show only that one removed map. Apply off-hours with `--apply --env dev` (rebuilds the whole basic index of 23 views), wait for indexes to finish, smoke-test search and waitlist, then repeat on prd. Rolling the API back to before #241 requires that view to be present again.
+
 When removing lists from a live `_design/basic`, deploy the API that formats CSVs in Node first, then run `npm run deploy-design -- --apply`. Dropping list keys from the design doc does not rebuild view indexes.
 
 Deploy with:

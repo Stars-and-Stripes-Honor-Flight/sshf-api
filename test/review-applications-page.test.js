@@ -5,10 +5,11 @@
  * These tests fail until offset, type, lastname, has_more, exact total_rows,
  * and the counts route are implemented. No production code is added here.
  *
- * Existing tests in test/review-applications.test.js still expect the CouchDB
- * limit parameter to equal the page size (9999 -> 500, 0 -> 1, abc -> 25).
- * This file expects that parameter to be the page size plus one (501, 2, 26).
- * Both stay in the suite until implementation reconciles them.
+ * CouchDB's list limit is the page size plus one. Page size uses the shared
+ * strict parser (1-100, default 25): 9999 is page 100 and couch limit 101;
+ * limit 0 and "10abc" are page 25 and couch limit 26; "abc" stays page 25
+ * and couch limit 26. test/review-applications.test.js expects those same
+ * couch limits.
  *
  * Pinned list contract. Every 200 body is exactly
  * { rows, total_rows, offset, has_more }. rows are ReviewApplicationSummary.
@@ -43,8 +44,8 @@
  *    The warn follows the view read, before the type filter.
  *
  * Invalid type is 400 "Application type must be VeteranApp or GuardianApp"
- * and does not fetch. Limit stays the lenient parseInt clamp (1-500, default
- * 25), so "10abc" is page size 10 and the view limit is 11.
+ * and does not fetch. Limit uses the shared strict page parser (1-100,
+ * default 25), so "10abc" is page size 25 and the view limit is 26.
  *
  * Counts: export listReviewApplicationCounts. One query,
  * apps_by_status_type?reduce=true&group_level=2, with no startkey, endkey,
@@ -308,31 +309,31 @@ describe('GET /review/applications paging', () => {
         });
     });
 
-    it('queries limit 501 when the page size is capped at 500', async () => {
-        const pageRows = Array.from({ length: 501 }, (_, index) => viewRow(`app-${index}`));
+    it('queries limit 101 when the page size is capped at 100', async () => {
+        const pageRows = Array.from({ length: 101 }, (_, index) => viewRow(`app-${index}`));
         const result = await list({ limit: '9999' }, statusRespond(pageRows, 900, ['New']));
         const page = result.seen.find((call) => call.view === 'new_apps');
 
-        expectStatusPage(page, { status: 'New', limit: 500, offset: 0 });
-        expect(result.body.rows).to.have.length(500);
+        expectStatusPage(page, { status: 'New', limit: 100, offset: 0 });
+        expect(result.body.rows).to.have.length(100);
         expect(result.body.rows[0].id).to.equal('app-0');
-        expect(result.body.rows[499].id).to.equal('app-499');
+        expect(result.body.rows[99].id).to.equal('app-99');
         expect(result.body.has_more).to.equal(true);
         expect(result.body.total_rows).to.equal(900);
         expect(result.body.offset).to.equal(0);
     });
 
-    it('queries limit 2 when limit 0 is clamped to page size 1', async () => {
+    it('queries limit 26 when limit 0 uses the default page size 25', async () => {
         const rows = [viewRow('app-0'), viewRow('app-1')];
         const result = await list({ limit: '0' }, statusRespond(rows, 2, ['New']));
 
         expectStatusPage(result.seen.find((call) => call.view === 'new_apps'), {
             status: 'New',
-            limit: 1,
+            limit: 25,
             offset: 0
         });
-        expect(result.body.rows).to.deep.equal([summaryOf(rows[0])]);
-        expect(result.body.has_more).to.equal(true);
+        expect(result.body.rows).to.deep.equal([summaryOf(rows[0]), summaryOf(rows[1])]);
+        expect(result.body.has_more).to.equal(false);
         expect(result.body.total_rows).to.equal(2);
     });
 
@@ -352,12 +353,12 @@ describe('GET /review/applications paging', () => {
         });
     });
 
-    it('queries limit 11 when limit 10abc parses as page size 10', async () => {
+    it('queries limit 26 when limit 10abc uses the default page size 25', async () => {
         const result = await list({ limit: '10abc' }, statusRespond([], 0, ['New']));
 
         expectStatusPage(result.seen.find((call) => call.view === 'new_apps'), {
             status: 'New',
-            limit: 10,
+            limit: 25,
             offset: 0
         });
     });

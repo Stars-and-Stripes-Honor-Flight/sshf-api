@@ -1,8 +1,9 @@
 /**
  * New _design/basic views for GET /search (issues #205 and #70).
  *
- * The four existing search views stay byte-for-byte unchanged. all_by_phone_number2
- * stays in this deploy and is removed in a later cleanup. These tests fail
+ * all_by_name, all_by_status_and_name, and all_by_flight_and_name stay
+ * byte-for-byte unchanged. all_by_phone_number2 is not part of _design/basic.
+ * These tests fail
  * until the four new view files exist. No production code is added here.
  *
  * test/design-doc-guard.test.js still lists the current 20 basic views and
@@ -83,9 +84,7 @@ const UNCHANGED = {
     'couchdb/design/basic/views/all_by_status_and_name/map.js':
         '3b072936fd69eb6190fee96b368a662ea6aef330f42fd124c8b7b4c6e67299ce',
     'couchdb/design/basic/views/all_by_flight_and_name/map.js':
-        'c173824560d5f9d4fafac1e1deabd02744b90490b5632cafc594513bd1bb5fec',
-    'couchdb/design/basic/views/all_by_phone_number2/map.js':
-        'a5136572236a142ca3fac29746ee5d3e04eecdf9ddcb7853c0fe085ef4fec6dd'
+        'c173824560d5f9d4fafac1e1deabd02744b90490b5632cafc594513bd1bb5fec'
 };
 
 const NAME_VIEW_FILES = [
@@ -273,7 +272,7 @@ function expectedSignature(doc) {
 
 describe('search basic views', () => {
     describe('unchanged views', () => {
-        it('keeps the four existing search maps byte-for-byte unchanged', () => {
+        it('keeps all_by_name, all_by_status_and_name, and all_by_flight_and_name byte-for-byte unchanged', () => {
             for (const [relative, expected] of Object.entries(UNCHANGED)) {
                 const text = readFileSync(join(repoRoot, relative), 'utf8').replace(/\r\n/g, '\n');
                 const actual = createHash('sha256').update(text).digest('hex');
@@ -281,12 +280,11 @@ describe('search basic views', () => {
             }
         });
 
-        it('does not add reduce.js to the four existing search views', () => {
+        it('does not add reduce.js to the three unchanged name views', () => {
             for (const viewName of [
                 'all_by_name',
                 'all_by_status_and_name',
-                'all_by_flight_and_name',
-                'all_by_phone_number2'
+                'all_by_flight_and_name'
             ]) {
                 expect(existsSync(reducePath(viewName)), viewName).to.equal(false);
             }
