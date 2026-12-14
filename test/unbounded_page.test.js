@@ -90,7 +90,16 @@ function viewRows(kind) {
                     recby: 'staff',
                     change: 'changed flight from: None to: None'
                 }
-                : doc.flight.group,
+                : (kind === 'vet'
+                    ? {
+                        last: doc.name.last,
+                        vet_type: doc.vet_type || '',
+                        status: doc.flight.status,
+                        group: doc.flight.group || ''
+                    }
+                    : (kind === 'guard'
+                        ? { last: doc.name.last, status: doc.flight.status }
+                        : doc.flight.group)),
             doc
         });
     }
@@ -155,8 +164,23 @@ function couchViewResponse(url, rows) {
 
 function installCouch(rows) {
     const calls = [];
-    global.fetch = async (url) => {
+    global.fetch = async (url, options = {}) => {
         calls.push(String(url));
+        if (String(url).includes('_all_docs')) {
+            const keys = JSON.parse(options.body).keys;
+            const emitted = keys.map((key) => {
+                const row = rows.find((item) => item.id === key);
+                return {
+                    id: key,
+                    key,
+                    doc: row?.doc
+                };
+            });
+            return new Response(JSON.stringify({ rows: emitted }), {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' }
+            });
+        }
         const result = couchViewResponse(url, rows);
         return new Response(JSON.stringify(result.body), {
             status: result.status,
@@ -180,10 +204,24 @@ function readPage(url) {
 function assertDatabasePageBounded(calls, pageMax) {
     expect(calls.length, 'database calls').to.be.at.least(1);
     for (const url of calls) {
+        if (String(url).includes('_all_docs')) {
+            continue;
+        }
         const page = readPage(url);
         expect(page.limit, url).to.be.at.most(pageMax);
         expect(page.skip, url).to.be.at.most(MAX_OFFSET);
     }
+}
+
+const WAITLIST_VIEW_LIMIT = 10000;
+
+function assertWaitlistViewRead(calls) {
+    const viewUrl = calls.find((url) => url.includes('/_view/'));
+    expect(viewUrl, 'view read').to.exist;
+    const page = readPage(viewUrl);
+    expect(page.limit).to.equal(WAITLIST_VIEW_LIMIT);
+    expect(page.skip).to.equal(0);
+    expect(page.includeDocs).to.equal(false);
 }
 
 function assertRefusedBeforeDatabase(status, calls) {
@@ -253,14 +291,13 @@ describe('unbounded view page parameters', () => {
                 }
 
                 expect(result.status).to.equal(200);
-                expect(result.body).to.be.an('array');
-                expect(result.body.length).to.be.at.least(1);
-                expect(result.body[0].address.street).to.equal('0 Main St');
-                expect(result.body[0].medical.limitations).to.equal('walker');
-                expect(result.body[0].type).to.equal(type === 'veterans' ? 'Veteran' : 'Guardian');
-                expect(result.body.length).to.be.at.most(VIEW_PAGE_MAX);
-                expect(readPage(calls[0]).includeDocs).to.equal(true);
-                assertDatabasePageBounded(calls, VIEW_PAGE_MAX);
+                expect(result.body.rows).to.be.an('array');
+                expect(result.body.rows.length).to.be.at.least(1);
+                expect(result.body.rows[0].address.street).to.equal('0 Main St');
+                expect(result.body.rows[0].medical.limitations).to.equal('walker');
+                expect(result.body.rows[0].type).to.equal(type === 'veterans' ? 'Veteran' : 'Guardian');
+                expect(result.body.rows.length).to.be.at.most(VIEW_PAGE_MAX);
+                assertWaitlistViewRead(calls);
             });
 
             it(`does not ask CouchDB to skip ${ATTACK_OFFSET} ${type} rows`, async () => {
@@ -276,8 +313,7 @@ describe('unbounded view page parameters', () => {
                 }
 
                 expect(result.status).to.equal(200);
-                assertDatabasePageBounded(calls, VIEW_PAGE_MAX);
-                expect(readPage(calls[0]).includeDocs).to.equal(true);
+                assertWaitlistViewRead(calls);
             });
 
             it(`rejects or caps ${type} limit ${VIEW_PAGE_MAX + 1} and offset ${MAX_OFFSET + 1} before use`, async () => {
@@ -293,7 +329,7 @@ describe('unbounded view page parameters', () => {
                 }
 
                 expect(result.status).to.equal(200);
-                assertDatabasePageBounded(calls, VIEW_PAGE_MAX);
+                assertWaitlistViewRead(calls);
                 expect(rowCount(result.body)).to.be.at.most(VIEW_PAGE_MAX);
             });
         }
@@ -306,12 +342,10 @@ describe('unbounded view page parameters', () => {
             );
 
             expect(result.status).to.equal(200);
-            assertDatabasePageBounded(calls, VIEW_PAGE_MAX);
-            expect(readPage(calls[0]).includeDocs).to.equal(true);
-            expect(readPage(calls[0]).limit).to.equal(VIEW_PAGE_MAX);
-            expect(result.body).to.have.length(VIEW_PAGE_MAX);
-            expect(result.body[0].address.city).to.equal('Chicago');
-            expect(result.body[0].medical.form).to.equal(true);
+            assertWaitlistViewRead(calls);
+            expect(result.body.rows).to.have.length(VIEW_PAGE_MAX);
+            expect(result.body.rows[0].address.city).to.equal('Chicago');
+            expect(result.body.rows[0].medical.form).to.equal(true);
         });
     });
 

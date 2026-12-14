@@ -86,9 +86,12 @@ function writeCalls(hits) {
 async function invokeJsonRoute({ method, path, rawBody, handler, couch }) {
     const hits = [];
     const nativeFetch = global.fetch;
+    // Pass through only this server. index.js loads a developer .env for the
+    // whole mocha process, and a loopback DB_URL must stay on the stub.
+    let serverOrigin = '';
     global.fetch = async (url, options = {}) => {
         const href = String(url);
-        if (href.startsWith('http://127.0.0.1:') || href.startsWith('http://localhost:')) {
+        if (serverOrigin && (href === serverOrigin || href.startsWith(`${serverOrigin}/`))) {
             return nativeFetch(url, options);
         }
         const methodName = options.method || 'GET';
@@ -109,7 +112,8 @@ async function invokeJsonRoute({ method, path, rawBody, handler, couch }) {
     try {
         await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
         const { port } = server.address();
-        const response = await nativeFetch(`http://127.0.0.1:${port}${path.replace(':id', 'vet-1')}`, {
+        serverOrigin = `http://127.0.0.1:${port}`;
+        const response = await nativeFetch(`${serverOrigin}${path.replace(':id', 'vet-1')}`, {
             method: method.toUpperCase(),
             headers: { 'content-type': 'application/json' },
             body: rawBody

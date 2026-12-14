@@ -20,6 +20,7 @@ const VIEW_PAGE_MAX = MAX_PAGE_LIMIT;
 const SEARCH_DEFAULT = new SearchRequest().limit;
 const UNPAIRED_DEFAULT = new UnpairedVeteranRequest().limit;
 const WAITLIST_DEFAULT = new WaitlistRequest({ type: 'veterans' }).limit;
+const WAITLIST_VIEW_LIMIT = 10000;
 const ACTIVITY_DEFAULT = new RecentActivityRequest({ type: 'modified' }).limit;
 const OVERSIZED_LIMIT = '10000000';
 const ROWS_ABOVE_MAX = PAGE_MAX + 20;
@@ -265,6 +266,75 @@ async function runReaderHandler(search, handler, body) {
     });
 }
 
+function waitlistViewRow(index) {
+    return {
+        id: `wait-${index}`,
+        key: `4-2024-01-${index}`,
+        value: {
+            last: `Person${index}`,
+            vet_type: 'WWII',
+            status: 'Active',
+            group: ''
+        }
+    };
+}
+
+function waitlistDoc(id) {
+    return {
+        _id: id,
+        type: 'Veteran',
+        name: { first: 'Ada', last: id }
+    };
+}
+
+async function runWaitlistHandler(search, rowCount) {
+    return asCloudRun(async () => {
+        const query = await expressQuery(search);
+        const req = {
+            query,
+            user: reader(),
+            dbCookie: 'session-cookie'
+        };
+        expectRecordsReadAllows(req);
+        const calls = [];
+        const viewBody = {
+            rows: Array.from({ length: rowCount }, (_, index) => waitlistViewRow(index))
+        };
+        global.fetch = async (url, options = {}) => {
+            calls.push({ url, options });
+            if (String(url).includes('/_all_docs')) {
+                const keys = JSON.parse(options.body).keys;
+                return new Response(JSON.stringify({
+                    rows: keys.map((key) => ({
+                        id: key,
+                        key,
+                        doc: waitlistDoc(key)
+                    }))
+                }), { status: 200, headers: { 'content-type': 'application/json' } });
+            }
+            return new Response(JSON.stringify(viewBody), {
+                status: 200,
+                headers: { 'content-type': 'application/json' }
+            });
+        };
+        const res = jsonSink();
+        await getWaitlist(req, res, () => {});
+        expect(res.statusCode).to.equal(200);
+        expect(res.body).to.be.an('object');
+        expect(res.body.rows).to.be.an('array');
+        const viewCall = calls.find((call) => String(call.url).includes('/_view/'));
+        expect(viewCall, 'view request').to.exist;
+        return {
+            query,
+            res,
+            params: queryParamsFrom(viewCall.url),
+            url: viewCall.url,
+            calls,
+            body: res.body
+        };
+    });
+}
+
 describe('caller-controlled CouchDB page size', () => {
     afterEach(() => {
         delete global.fetch;
@@ -477,92 +547,75 @@ describe('caller-controlled CouchDB page size', () => {
         });
 
         it('clamps an oversized include_docs page', async () => {
-            const rows = Array.from({ length: ROWS_ABOVE_MAX }, (_, index) => ({
-                id: `wait-${index}`,
-                key: `4-2024-01-${index}`,
-                value: '',
-                doc: {
-                    _id: `wait-${index}`,
-                    type: 'Veteran',
-                    name: { first: 'Ada', last: `Person${index}` }
-                }
-            }));
-            const result = await runReaderHandler(
+            const result = await runWaitlistHandler(
                 `type=veterans&offset=0&limit=${OVERSIZED_LIMIT}`,
-                getWaitlist,
-                { total_rows: rows.length, offset: 0, rows }
+                ROWS_ABOVE_MAX
             );
 
             expect(result.query.limit).to.equal(OVERSIZED_LIMIT);
             expect(result.url).to.include('/_design/basic/_view/waitlist_veterans?');
-            expect(result.params.get('include_docs')).to.equal('true');
-            expectClampedLimit(result.params, VIEW_PAGE_MAX, VIEW_PAGE_MAX);
+            expect(result.params.get('limit')).to.equal(String(WAITLIST_VIEW_LIMIT));
+            expect(result.params.get('include_docs')).to.equal(null);
+            expect(result.params.get('skip')).to.equal(null);
+            expect(result.body.rows.length).to.be.at.most(VIEW_PAGE_MAX);
+            expect(result.body.total_rows).to.equal(ROWS_ABOVE_MAX);
         });
 
         it('falls back to the default page size when limit is not numeric', async () => {
-            const result = await runReaderHandler(
-                'type=guardians&limit=abc',
-                getWaitlist,
-                { total_rows: 0, offset: 0, rows: [] }
-            );
+            const result = await runWaitlistHandler('type=guardians&limit=abc', ROWS_ABOVE_MAX);
 
             expect(result.url).to.include('/_design/basic/_view/waitlist_guardians?');
-            expect(result.params.get('include_docs')).to.equal('true');
-            expectClampedLimit(result.params, WAITLIST_DEFAULT);
+            expect(result.params.get('limit')).to.equal(String(WAITLIST_VIEW_LIMIT));
+            expect(result.params.get('include_docs')).to.equal(null);
+            expect(result.body.rows).to.have.length(WAITLIST_DEFAULT);
         });
 
         it('keeps an in-range limit', async () => {
-            const result = await runReaderHandler(
-                'type=veterans&limit=40',
-                getWaitlist,
-                { total_rows: 0, offset: 0, rows: [] }
-            );
+            const result = await runWaitlistHandler('type=veterans&limit=40', 0);
 
-            expectClampedLimit(result.params, 40);
+            expect(result.params.get('limit')).to.equal(String(WAITLIST_VIEW_LIMIT));
+            expect(result.body.rows).to.have.length(0);
         });
 
         it('forwards an in-range offset unchanged as CouchDB skip', async () => {
-            const result = await runReaderHandler(
+            const result = await runWaitlistHandler(
                 'type=veterans&offset=1100&limit=20',
-                getWaitlist,
-                { total_rows: 0, offset: 0, rows: [] }
+                0
             );
 
             expect(result.query.offset).to.equal('1100');
-            expectClampedSkip(result.params, 1100);
+            expect(result.params.get('skip')).to.equal(null);
+            expect(result.body.offset).to.equal(1100);
         });
 
         it(`clamps an oversized offset to ${MAX_PAGE_OFFSET}`, async () => {
-            const result = await runReaderHandler(
+            const result = await runWaitlistHandler(
                 `type=veterans&offset=${MAX_PAGE_OFFSET + 1}&limit=20`,
-                getWaitlist,
-                { total_rows: 0, offset: 0, rows: [] }
+                0
             );
 
             expect(result.query.offset).to.equal(String(MAX_PAGE_OFFSET + 1));
-            expectClampedSkip(result.params, MAX_PAGE_OFFSET);
+            expect(result.params.get('skip')).to.equal(null);
+            expect(result.body.offset).to.equal(MAX_PAGE_OFFSET);
         });
 
         it('forwards limit 101 unchanged to CouchDB', async () => {
-            const result = await runReaderHandler(
-                'type=veterans&limit=101',
-                getWaitlist,
-                { total_rows: 0, offset: 0, rows: [] }
-            );
+            const result = await runWaitlistHandler('type=veterans&limit=101', ROWS_ABOVE_MAX);
 
             expect(result.query.limit).to.equal('101');
-            expectClampedLimit(result.params, 101, VIEW_PAGE_MAX);
+            expect(result.params.get('limit')).to.equal(String(WAITLIST_VIEW_LIMIT));
+            expect(result.body.rows.length).to.equal(101);
         });
 
         it(`clamps limit ${VIEW_PAGE_MAX + 1} to ${VIEW_PAGE_MAX}`, async () => {
-            const result = await runReaderHandler(
+            const result = await runWaitlistHandler(
                 `type=veterans&limit=${VIEW_PAGE_MAX + 1}`,
-                getWaitlist,
-                { total_rows: 0, offset: 0, rows: [] }
+                ROWS_ABOVE_MAX
             );
 
             expect(result.query.limit).to.equal(String(VIEW_PAGE_MAX + 1));
-            expectClampedLimit(result.params, VIEW_PAGE_MAX, VIEW_PAGE_MAX);
+            expect(result.params.get('limit')).to.equal(String(WAITLIST_VIEW_LIMIT));
+            expect(result.body.rows.length).to.equal(VIEW_PAGE_MAX);
         });
     });
 

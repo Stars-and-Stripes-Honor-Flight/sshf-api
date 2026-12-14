@@ -5,6 +5,9 @@ function(doc) {
       && (statuses.indexOf(doc.flight.status) != -1)
       && (doc.flight.id == "None")
       && (doc.veteran.pairings.length === 0)) {
-    emit(doc.app_date, null);
+    emit(doc.app_date, {
+      last: (doc.name && doc.name.last) || "",
+      status: doc.flight.status
+    });
   }
 }

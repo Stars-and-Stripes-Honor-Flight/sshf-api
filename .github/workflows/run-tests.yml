@@ -9,7 +9,14 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    permissions:
+      contents: read
 
     steps:
     - uses: actions/checkout@v4
@@ -26,4 +33,4 @@ jobs:
     - name: Run tests
       run: npm test
       env:
-        NODE_ENV: test 
+        NODE_ENV: test
