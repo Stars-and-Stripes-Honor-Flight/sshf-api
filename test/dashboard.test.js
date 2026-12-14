@@ -9,7 +9,7 @@
  *
  * Waitlist counts come from waitlist_veterans rows with include_docs.
  * The view key is the tier-date string and is not the bucket.
- * Confirmed, seated, mail, and training are read from row.doc.
+ * Confirmed, seated, mail, training, and medical form are read from row.doc.
  * The view value in these fixtures says the opposite.
  *
  * The modules are not implemented yet. These tests fail until they are.
@@ -141,6 +141,15 @@ function pairingRow(fields) {
     } else if (fields.mailReceived === false) {
         doc.mail_call = { received: false };
     }
+    if (Object.prototype.hasOwnProperty.call(fields, 'medicalFormRaw')) {
+        if (fields.medicalFormRaw !== undefined) {
+            doc.medical = { form: fields.medicalFormRaw };
+        }
+    } else if (fields.medicalForm === true) {
+        doc.medical = { form: true };
+    } else if (fields.medicalForm === false) {
+        doc.medical = { form: false };
+    }
     if (fields.type === 'Guardian') {
         doc.crew = {
             crew_position: fields.crewPosition || '',
@@ -270,7 +279,7 @@ describe('dashboard model', () => {
         expect(summary.available_seats).to.equal(7);
     });
 
-    it('counts confirmed, seated, mail received, and training complete on that same population', () => {
+    it('counts confirmed, seated, mail received, training complete, and medical form on that same population', () => {
         const { summarizeFlight } = model();
         const flight = flightDoc({ id: FLIGHT_NEXT, name: NEXT_NAME, flightDate: '2026-11-07', capacity: 20 });
         const summary = summarizeFlight(flight, [
@@ -281,6 +290,7 @@ describe('dashboard model', () => {
                 confirmed: true,
                 seat: '14A',
                 mailReceived: true,
+                medicalForm: true,
                 nofly: true
             }),
             pairingRow({
@@ -288,7 +298,8 @@ describe('dashboard model', () => {
                 type: 'Veteran',
                 flightName: NEXT_NAME,
                 seat: '',
-                mailReceived: false
+                mailReceived: false,
+                medicalForm: false
             }),
             pairingRow({
                 id: 'guard-ready',
@@ -296,13 +307,15 @@ describe('dashboard model', () => {
                 flightName: NEXT_NAME,
                 confirmed: true,
                 seat: '2B',
-                trainingComplete: true
+                trainingComplete: true,
+                medicalForm: true
             }),
             pairingRow({
                 id: 'guard-open',
                 type: 'Guardian',
                 flightName: NEXT_NAME,
-                trainingComplete: false
+                trainingComplete: false,
+                medicalForm: false
             }),
             pairingRow({
                 id: 'crew-ready',
@@ -311,7 +324,8 @@ describe('dashboard model', () => {
                 crewPosition: 'Bus Captain',
                 confirmed: true,
                 seat: '1A',
-                trainingComplete: true
+                trainingComplete: true,
+                medicalForm: true
             }),
             pairingRow({
                 id: 'crew-open',
@@ -320,9 +334,9 @@ describe('dashboard model', () => {
                 crewPosition: 'Tour Lead'
             })
         ]);
-        expect(summary.veterans).to.deep.equal(category(2, 1, 1, { mail_received: 1 }));
-        expect(summary.guardians).to.deep.equal(category(2, 1, 1, { training_complete: 1 }));
-        expect(summary.crew).to.deep.equal(category(2, 1, 1, { training_complete: 1 }));
+        expect(summary.veterans).to.deep.equal(category(2, 1, 1, { mail_received: 1, medical_form: 1 }));
+        expect(summary.guardians).to.deep.equal(category(2, 1, 1, { training_complete: 1, medical_form: 1 }));
+        expect(summary.crew).to.deep.equal(category(2, 1, 1, { training_complete: 1, medical_form: 1 }));
         expect(summary.veterans).to.not.have.property('training_complete');
         expect(summary.guardians).to.not.have.property('mail_received');
         expect(summary.crew).to.not.have.property('mail_received');
@@ -427,6 +441,146 @@ describe('dashboard model', () => {
         expect(summary.veterans).to.not.have.property('training_complete');
         expect(summary.guardians).to.not.have.property('mail_received');
         expect(summary.crew).to.not.have.property('mail_received');
+    });
+
+    it('counts medical form only for boolean true across veterans, guardians, and crew', () => {
+        const { summarizeFlight } = model();
+        const flight = flightDoc({ id: FLIGHT_NEXT, name: NEXT_NAME, flightDate: '2026-11-07', capacity: 30 });
+
+        const vetMissingForm = pairingRow({ id: 'vet-missing-form', type: 'Veteran', flightName: NEXT_NAME });
+        vetMissingForm.doc.medical = {};
+        const vetMissingMedical = pairingRow({ id: 'vet-missing-med', type: 'Veteran', flightName: NEXT_NAME });
+        delete vetMissingMedical.doc.medical;
+
+        const guardMissingForm = pairingRow({ id: 'guard-missing-form', type: 'Guardian', flightName: NEXT_NAME });
+        guardMissingForm.doc.medical = {};
+        const guardMissingMedical = pairingRow({ id: 'guard-missing-med', type: 'Guardian', flightName: NEXT_NAME });
+        delete guardMissingMedical.doc.medical;
+
+        const crewMissingForm = pairingRow({
+            id: 'crew-missing-form',
+            type: 'Guardian',
+            flightName: NEXT_NAME,
+            crewPosition: 'Tour Lead'
+        });
+        crewMissingForm.doc.medical = {};
+        const crewMissingMedical = pairingRow({
+            id: 'crew-missing-med',
+            type: 'Guardian',
+            flightName: NEXT_NAME,
+            crewPosition: 'PR'
+        });
+        delete crewMissingMedical.doc.medical;
+
+        const summary = summarizeFlight(flight, [
+            pairingRow({ id: 'vet-true', type: 'Veteran', flightName: NEXT_NAME, medicalFormRaw: true }),
+            pairingRow({ id: 'vet-false', type: 'Veteran', flightName: NEXT_NAME, medicalFormRaw: false }),
+            vetMissingForm,
+            vetMissingMedical,
+            pairingRow({ id: 'vet-string', type: 'Veteran', flightName: NEXT_NAME, medicalFormRaw: 'true' }),
+            pairingRow({ id: 'vet-upper', type: 'Veteran', flightName: NEXT_NAME, medicalFormRaw: 'TRUE' }),
+            pairingRow({ id: 'vet-one', type: 'Veteran', flightName: NEXT_NAME, medicalFormRaw: 1 }),
+            pairingRow({ id: 'vet-blank', type: 'Veteran', flightName: NEXT_NAME, medicalFormRaw: '' }),
+            pairingRow({ id: 'vet-null', type: 'Veteran', flightName: NEXT_NAME, medicalFormRaw: null }),
+            pairingRow({ id: 'guard-true', type: 'Guardian', flightName: NEXT_NAME, medicalFormRaw: true }),
+            pairingRow({ id: 'guard-false', type: 'Guardian', flightName: NEXT_NAME, medicalFormRaw: false }),
+            guardMissingForm,
+            guardMissingMedical,
+            pairingRow({ id: 'guard-string', type: 'Guardian', flightName: NEXT_NAME, medicalFormRaw: 'true' }),
+            pairingRow({ id: 'guard-one', type: 'Guardian', flightName: NEXT_NAME, medicalFormRaw: 1 }),
+            pairingRow({ id: 'guard-null', type: 'Guardian', flightName: NEXT_NAME, medicalFormRaw: null }),
+            pairingRow({
+                id: 'crew-true',
+                type: 'Guardian',
+                flightName: NEXT_NAME,
+                crewPosition: 'Medical Team',
+                medicalFormRaw: true
+            }),
+            pairingRow({
+                id: 'crew-false',
+                type: 'Guardian',
+                flightName: NEXT_NAME,
+                crewPosition: 'Bus Captain',
+                medicalFormRaw: false
+            }),
+            crewMissingForm,
+            crewMissingMedical,
+            pairingRow({
+                id: 'crew-string',
+                type: 'Guardian',
+                flightName: NEXT_NAME,
+                crewPosition: 'Photographer',
+                medicalFormRaw: 'true'
+            }),
+            pairingRow({
+                id: 'crew-one',
+                type: 'Guardian',
+                flightName: NEXT_NAME,
+                crewPosition: 'Flight Lead',
+                medicalFormRaw: 1
+            }),
+            pairingRow({
+                id: 'crew-null',
+                type: 'Guardian',
+                flightName: NEXT_NAME,
+                crewPosition: 'Medical Lead',
+                medicalFormRaw: null
+            })
+        ]);
+
+        expect(summary.veterans.medical_form).to.equal(1);
+        expect(summary.veterans.assigned).to.equal(9);
+        expect(summary.guardians.medical_form).to.equal(1);
+        expect(summary.guardians.assigned).to.equal(7);
+        expect(summary.crew.medical_form).to.equal(1);
+        expect(summary.crew.assigned).to.equal(7);
+        for (const bucket of [summary.veterans, summary.guardians, summary.crew]) {
+            expect(bucket.medical_form).to.be.at.most(bucket.assigned);
+        }
+    });
+
+    it('does not double-count medical form for duplicate rows and returns zero on an empty flight', () => {
+        const { summarizeFlight } = model();
+        const flight = flightDoc({ id: FLIGHT_NEXT, name: NEXT_NAME, flightDate: '2026-11-07', capacity: 10 });
+        const vet = pairingRow({
+            id: 'vet-twice',
+            type: 'Veteran',
+            flightName: NEXT_NAME,
+            medicalForm: true
+        });
+        const guard = pairingRow({
+            id: 'guard-twice',
+            type: 'Guardian',
+            flightName: NEXT_NAME,
+            medicalForm: true
+        });
+        const crew = pairingRow({
+            id: 'crew-twice',
+            type: 'Guardian',
+            flightName: NEXT_NAME,
+            crewPosition: 'Medical Team',
+            medicalForm: true
+        });
+
+        const summary = summarizeFlight(flight, [
+            vet,
+            { ...vet, key: [NEXT_NAME, 'vet-twice-dup', 0] },
+            guard,
+            { ...guard, key: [NEXT_NAME, 'vet-other-1', 1] },
+            crew,
+            { ...crew, key: [NEXT_NAME, 'vet-other-2', 1] }
+        ]);
+        expect(summary.veterans.assigned).to.equal(1);
+        expect(summary.veterans.medical_form).to.equal(1);
+        expect(summary.guardians.assigned).to.equal(1);
+        expect(summary.guardians.medical_form).to.equal(1);
+        expect(summary.crew.assigned).to.equal(1);
+        expect(summary.crew.medical_form).to.equal(1);
+
+        const empty = summarizeFlight(flight, []);
+        expect(empty.veterans).to.deep.equal(category(0, 0, 0, { mail_received: 0, medical_form: 0 }));
+        expect(empty.guardians).to.deep.equal(category(0, 0, 0, { training_complete: 0, medical_form: 0 }));
+        expect(empty.crew).to.deep.equal(category(0, 0, 0, { training_complete: 0, medical_form: 0 }));
     });
 });
 
@@ -554,7 +708,8 @@ describe('GET /dashboard', () => {
                             flightName: PAST_NAME,
                             confirmed: true,
                             seat: '3A',
-                            mailReceived: true
+                            mailReceived: true,
+                            medicalForm: true
                         })
                     ]
                 }
@@ -588,10 +743,13 @@ describe('GET /dashboard', () => {
             capacity: 10,
             available_seats: 9
         });
-        expect(body.flights[0].veterans).to.deep.equal(category(1, 1, 1, { mail_received: 1 }));
-        expect(body.flights[0].guardians.assigned).to.equal(0);
-        expect(body.flights[0].crew.assigned).to.equal(0);
+        expect(body.flights[0].veterans).to.deep.equal(category(1, 1, 1, { mail_received: 1, medical_form: 1 }));
+        expect(body.flights[0].guardians).to.deep.equal(category(0, 0, 0, { training_complete: 0, medical_form: 0 }));
+        expect(body.flights[0].crew).to.deep.equal(category(0, 0, 0, { training_complete: 0, medical_form: 0 }));
         expect(body.flights[1].available_seats).to.equal(10);
+        expect(body.flights[1].veterans).to.deep.equal(category(0, 0, 0, { mail_received: 0, medical_form: 0 }));
+        expect(body.flights[1].guardians).to.deep.equal(category(0, 0, 0, { training_complete: 0, medical_form: 0 }));
+        expect(body.flights[1].crew).to.deep.equal(category(0, 0, 0, { training_complete: 0, medical_form: 0 }));
 
         const hrefs = global.fetch.getCalls().map((call) => String(call.args[0]));
         const veteransUrl = hrefs.find((href) => href.includes('/_view/waitlist_veterans'));
