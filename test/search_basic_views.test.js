@@ -9,9 +9,12 @@
  * will reject the new directories as extra views until implementation adds
  * their names. This phase leaves that guard unchanged.
  *
- * Name views, each with reduce.js containing exactly _count:
+ * Name views, each with reduce.js containing exactly _count. Every doc the
+ * twin emits is emitted twice: once under its own type, and once under "*".
+ * "*" is the any-type sentinel. It is not a document type. value.type stays
+ * the document type on both rows. The key's type slot is what changes.
  * - all_by_type_and_name key [type, normalizedLast]
- *   Same emit guard and value as all_by_name.
+ *   Same emit guard and value as all_by_name. type is doc.type or "*".
  * - all_by_status_type_and_name key [flight.status or "", type, normalizedLast]
  *   Same emit guard and value as all_by_status_and_name.
  * - all_by_flight_type_and_name key [flight.id or "", type, normalizedLast]
@@ -20,17 +23,22 @@
  * whitespace removed, then lowercase. Hyphens stay. That is wider than the
  * twin maps, which only strip apostrophes, periods, and spaces and keep
  * case. The doc set and the value stay the twin's. The key does not.
+ * GET /search reads these views for every name search. The four old views
+ * stay byte-for-byte unchanged for flight-status.js and are not search views
+ * anymore.
  *
  * Phone view all_by_scope_and_phone has no reduce. It emits only Veteran
  * and Guardian docs. For each distinct normalized phone on
- * address.phone_day, phone_eve, and phone_mbl it emits eight keys when the
- * normalized number has at least 4 digits, or four prefix keys otherwise:
- *   [scopeKind, scopeStatus, scopeFlight, type, mode, digits]
- * scopeKind and slots:
- *   all             "", ""
- *   status          flight.status or "", ""
- *   flight          "", flight.id or ""
- *   status+flight   flight.status or "", flight.id or ""
+ * address.phone_day, phone_eve, and phone_mbl it emits six keys when the
+ * normalized number has at least 4 digits, or three prefix keys otherwise:
+ *   [scopeKind, scopeValue, type, mode, digits]
+ * scopeKind and scopeValue:
+ *   all      ""
+ *   status   flight.status or ""
+ *   flight   flight.id or ""
+ * There is no status+flight scope. SearchRequest forces flight to All when
+ * status is not All, so one scope value is enough. scopeKind stays because
+ * a missing status is "" and must not use the same key as "all".
  * mode "prefix" stores the full normalized digits. mode "last4" stores the
  * last 4 and is omitted when the normalized number is shorter than 4.
  * Normalization matches match_by_phone: raw value must be a string longer
@@ -49,9 +57,6 @@
  * same expressions as all_by_phone_number2. Fixtures always include
  * name.first, name.last, address.city, and address.state. A missing name
  * or city is not given a separate rule.
- *
- * The status+flight scope is the pinned way to query status and flight
- * together without a post-filter. The written design named three scopes.
  */
 import { expect } from 'chai';
 import { createHash } from 'node:crypto';
@@ -62,6 +67,7 @@ import { createContext, runInContext } from 'node:vm';
 import { normalizeLastName } from '../models/paged_response.js';
 import { buildDesignDoc } from '../scripts/design/build.mjs';
 import {
+    ANY_TYPE,
     NAME_VIEWS,
     PHONE_VIEW,
     expectedPhoneEmits,
@@ -84,22 +90,25 @@ const UNCHANGED = {
 
 const NAME_VIEW_FILES = [
     {
-        name: NAME_VIEWS.allCount,
+        name: NAME_VIEWS.all,
         twin: 'couchdb/design/basic/views/all_by_name/map.js',
+        typeIndex: 0,
         key(doc) {
             return [doc.type, normalizeLastName(doc.name.last)];
         }
     },
     {
-        name: NAME_VIEWS.statusCount,
+        name: NAME_VIEWS.status,
         twin: 'couchdb/design/basic/views/all_by_status_and_name/map.js',
+        typeIndex: 1,
         key(doc) {
             return [(doc.flight && doc.flight.status) || '', doc.type, normalizeLastName(doc.name.last)];
         }
     },
     {
-        name: NAME_VIEWS.flightCount,
+        name: NAME_VIEWS.flight,
         twin: 'couchdb/design/basic/views/all_by_flight_and_name/map.js',
+        typeIndex: 1,
         key(doc) {
             return [(doc.flight && doc.flight.id) || '', doc.type, normalizeLastName(doc.name.last)];
         }
@@ -145,6 +154,25 @@ function emitRows(mapSource, docs) {
 
 function byId(rows) {
     return Object.fromEntries(rows.map((row) => [row.id, row]));
+}
+
+function anyTypeKey(key, typeIndex) {
+    const copy = key.slice();
+    copy[typeIndex] = ANY_TYPE;
+    return copy;
+}
+
+function splitNameRows(rows, typeIndex) {
+    const typed = [];
+    const anyType = [];
+    for (const row of rows) {
+        if (row.key[typeIndex] === ANY_TYPE) {
+            anyType.push(row);
+        } else {
+            typed.push(row);
+        }
+    }
+    return { typed, anyType };
 }
 
 function sortedIds(rows) {
@@ -267,25 +295,35 @@ describe('search basic views', () => {
 
     describe('name count views', () => {
         for (const spec of NAME_VIEW_FILES) {
-            it(`${spec.name} emits the twin doc set and value with a lowercased type key`, () => {
+            it(`${spec.name} emits the twin doc set under the real type and once under *`, () => {
                 const docs = nameDocs();
                 const oldRun = emitRows(readMap(spec.twin), docs);
                 const newRun = emitRows(readMap(mapPath(spec.name)), docs);
+                const { typed, anyType } = splitNameRows(newRun.rows, spec.typeIndex);
 
                 expect(newRun.thrown, `${spec.name} throws`).to.deep.equal([]);
-                expect(sortedIds(newRun.rows)).to.deep.equal(sortedIds(oldRun.rows));
-                expect(newRun.rows).to.have.lengthOf(oldRun.rows.length);
+                expect(typed.length + anyType.length, spec.name).to.equal(newRun.rows.length);
+                expect(sortedIds(typed), `${spec.name} typed ids`).to.deep.equal(sortedIds(oldRun.rows));
+                expect(sortedIds(anyType), `${spec.name} * ids`).to.deep.equal(sortedIds(oldRun.rows));
+                expect(new Set(typed.map((row) => row.id)).size, `${spec.name} typed once`).to.equal(typed.length);
+                expect(new Set(anyType.map((row) => row.id)).size, `${spec.name} * once`).to.equal(anyType.length);
 
                 const oldById = byId(oldRun.rows);
-                const newById = byId(newRun.rows);
+                const typedById = byId(typed);
+                const anyById = byId(anyType);
                 for (const doc of docs) {
                     if (!oldById[doc._id]) {
-                        expect(newById[doc._id], doc._id).to.equal(undefined);
+                        expect(typedById[doc._id], doc._id).to.equal(undefined);
+                        expect(anyById[doc._id], doc._id).to.equal(undefined);
                         continue;
                     }
-                    expect(newById[doc._id].value, doc._id).to.deep.equal(oldById[doc._id].value);
-                    expect(newById[doc._id].key, doc._id).to.deep.equal(spec.key(doc));
-                    expect(newById[doc._id].value, doc._id).to.not.have.property('matched_phone');
+                    const typedKey = spec.key(doc);
+                    expect(typedById[doc._id].value, doc._id).to.deep.equal(oldById[doc._id].value);
+                    expect(typedById[doc._id].key, doc._id).to.deep.equal(typedKey);
+                    expect(anyById[doc._id].value, doc._id).to.deep.equal(oldById[doc._id].value);
+                    expect(anyById[doc._id].key, doc._id).to.deep.equal(anyTypeKey(typedKey, spec.typeIndex));
+                    expect(anyById[doc._id].value.type, doc._id).to.equal(doc.type);
+                    expect(anyById[doc._id].value, doc._id).to.not.have.property('matched_phone');
                 }
             });
         }
@@ -293,13 +331,20 @@ describe('search basic views', () => {
         it('lowercases a tabbed last name without dropping the doc', () => {
             const doc = person('tab', { name: { first: 'Tab', last: 'Tab\tSample' } });
             const rows = emitRows(
-                readMap(mapPath(NAME_VIEWS.allCount)),
+                readMap(mapPath(NAME_VIEWS.all)),
                 [doc]
             ).rows;
+            const keys = rows.map((row) => row.key).sort((left, right) => (
+                JSON.stringify(left) < JSON.stringify(right) ? -1 : 1
+            ));
 
-            expect(rows).to.have.lengthOf(1);
-            expect(rows[0].key).to.deep.equal(['Veteran', 'tabsample']);
-            expect(rows[0].value.name).to.equal('Tab Tab\tSample');
+            expect(rows).to.have.lengthOf(2);
+            expect(keys).to.deep.equal([
+                ['*', 'tabsample'],
+                ['Veteran', 'tabsample']
+            ]);
+            expect(rows.every((row) => row.value.name === 'Tab Tab\tSample')).to.equal(true);
+            expect(rows.every((row) => row.value.type === 'Veteran')).to.equal(true);
         });
 
         it('stores _count on the three name views and not on the phone view', () => {
@@ -328,7 +373,7 @@ describe('search basic views', () => {
             return emitRows(readMap(mapPath(PHONE_VIEW)), docs);
         }
 
-        it('emits every distinct phone under all four scopes and both match modes', () => {
+        it('emits every distinct phone under all three scopes and both match modes', () => {
             const doc = person('multi', {
                 address: {
                     phone_day: '(608) 555-0100',
@@ -343,15 +388,15 @@ describe('search basic views', () => {
             expect(run.thrown).to.deep.equal([]);
             expect(phonesToIndex(doc).map((phone) => phone.type)).to.deep.equal(['day', 'mobile']);
             expect(emitSignature(run.rows)).to.deep.equal(expectedSignature(doc));
-            expect(run.rows).to.have.lengthOf(16);
+            expect(run.rows).to.have.lengthOf(12);
 
             const dayPrefix = run.rows.find((row) => (
-                row.key[0] === 'status+flight'
-                && row.key[4] === 'prefix'
-                && row.key[5] === '6085550100'
+                row.key[0] === 'status'
+                && row.key[3] === 'prefix'
+                && row.key[4] === '6085550100'
             ));
             expect(dayPrefix.key).to.deep.equal([
-                'status+flight', 'Active', 'SSHF-Nov2024', 'Veteran', 'prefix', '6085550100'
+                'status', 'Active', 'Veteran', 'prefix', '6085550100'
             ]);
             expect(dayPrefix.value).to.deep.equal(expectedPhoneValue(doc, phonesToIndex(doc)[0]));
         });
@@ -384,9 +429,9 @@ describe('search basic views', () => {
                 .to.deep.equal(expectedSignature(mobile));
             expect(emitSignature(run.rows.filter((row) => row.id === 'folded')))
                 .to.deep.equal(expectedSignature(folded));
-            const mobileRow = run.rows.find((row) => row.id === 'mobile-only' && row.key[4] === 'prefix');
+            const mobileRow = run.rows.find((row) => row.id === 'mobile-only' && row.key[3] === 'prefix');
             expect(mobileRow.value).to.deep.equal(expectedPhoneValue(mobile, phonesToIndex(mobile)[0]));
-            expect(run.rows.some((row) => row.id === 'folded' && row.key[5] === '14145551234')).to.equal(false);
+            expect(run.rows.some((row) => row.id === 'folded' && row.key[4] === '14145551234')).to.equal(false);
         });
 
         it('folds only an 11-digit leading 1 and keeps last4 for short stored numbers', () => {
@@ -408,10 +453,10 @@ describe('search basic views', () => {
             }
 
             const five = run.rows.filter((row) => row.id === 'five');
-            expect(five.some((row) => row.key[4] === 'prefix' && row.key[5] === '12345')).to.equal(true);
-            expect(five.some((row) => row.key[4] === 'last4' && row.key[5] === '2345')).to.equal(true);
+            expect(five.some((row) => row.key[3] === 'prefix' && row.key[4] === '12345')).to.equal(true);
+            expect(five.some((row) => row.key[3] === 'last4' && row.key[4] === '2345')).to.equal(true);
             const four = run.rows.filter((row) => row.id === 'formatted-four');
-            expect(four.some((row) => row.key[4] === 'last4' && row.key[5] === '1234')).to.equal(true);
+            expect(four.some((row) => row.key[3] === 'last4' && row.key[4] === '1234')).to.equal(true);
         });
 
         it('skips empty, short, non-string, and non-person phones', () => {
@@ -458,10 +503,10 @@ describe('search basic views', () => {
             const run = emitPhone([doc]);
             const keys = run.rows.map((row) => row.key);
 
-            expect(keys).to.deep.include(['all', '', '', 'Veteran', 'prefix', '6085550100']);
-            expect(keys).to.deep.include(['status', '', '', 'Veteran', 'prefix', '6085550100']);
-            expect(keys).to.deep.include(['flight', '', '', 'Veteran', 'prefix', '6085550100']);
-            expect(keys).to.deep.include(['status+flight', '', '', 'Veteran', 'prefix', '6085550100']);
+            expect(keys).to.deep.include(['all', '', 'Veteran', 'prefix', '6085550100']);
+            expect(keys).to.deep.include(['status', '', 'Veteran', 'prefix', '6085550100']);
+            expect(keys).to.deep.include(['flight', '', 'Veteran', 'prefix', '6085550100']);
+            expect(keys.filter((key) => key[4] === '6085550100' && key[3] === 'prefix')).to.have.lengthOf(3);
             expect(run.rows[0].value.flight).to.equal('-');
             expect(run.rows[0].value.status).to.equal('-');
         });

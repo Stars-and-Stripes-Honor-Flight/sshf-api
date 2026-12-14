@@ -6,15 +6,16 @@
  * is added in this phase.
  *
  * Key layout, also emitted by the view tests:
- *   [scopeKind, scopeStatus, scopeFlight, type, mode, digits]
- * scopeKind is "all", "status", "flight", or "status+flight".
- * The unused scope slot is "". mode is "prefix" or "last4".
+ *   [scopeKind, scopeValue, type, mode, digits]
+ * scopeKind is "all", "status", or "flight".
+ * scopeValue is "" for all, the status for status, and the flight id for
+ * flight. scopeKind stays so a missing status does not collide with "all".
+ * mode is "prefix" or "last4".
  *
- * Ambiguity, pinned: the written design names all, status, and flight
- * scopes. A phone search can still set status and flight together, and
- * those have to be key ranges rather than a post-filter. The route then
- * uses scopeKind "status+flight" with both slots filled. It does not
- * drop a row because value.status or value.flight disagrees with the query.
+ * Status other than All forces flight to All before the scope is chosen,
+ * on a phone search the same way as on a name search. There is no
+ * status+flight scope. The route does not drop a row because value.status
+ * or value.flight disagrees with the query; scope is entirely in the key.
  *
  * Matching, pinned: input digits are normalized like the view (strip
  * non-digits, drop one leading 1 only from an 11-digit string). A stored
@@ -28,7 +29,7 @@
  * Read order: for each mode (prefix, then last4 when the input length is
  * 4), for each type (Veteran, then Guardian, or only the requested type).
  * Prefix uses startkey/endkey with end = digits + "\ufff0". Last4 uses
- * key set to the exact 6-tuple. Every read uses limit 10000 and omits
+ * key set to the exact 5-tuple. Every read uses limit 10000 and omits
  * skip, reduce, group_level, descending, and include_docs.
  *
  * The route dedupes, sorts by value.name code-unit ascending and then id
@@ -235,7 +236,7 @@ describe('GET /search phone paging', () => {
 
     it('finds a mobile-only number on the Active status prefix range', async () => {
         const query = { phone_num: '(608) 555-0199', limit: 25 };
-        const row = viewRow('m1', ['status', 'Active', '', 'Veteran', 'prefix', '6085550199'], searchValue({
+        const row = viewRow('m1', ['status', 'Active', 'Veteran', 'prefix', '6085550199'], searchValue({
             name: 'Mobile Only',
             phone: '608-555-0199',
             matched_phone: '608-555-0199',
@@ -247,10 +248,10 @@ describe('GET /search phone paging', () => {
         expectReads(result);
         expect(result.plan.scopeKind).to.equal('status');
         expect(result.seen[0].startkey).to.deep.equal([
-            'status', 'Active', '', 'Veteran', 'prefix', '6085550199'
+            'status', 'Active', 'Veteran', 'prefix', '6085550199'
         ]);
         expect(result.seen[0].endkey).to.deep.equal([
-            'status', 'Active', '', 'Veteran', 'prefix', '6085550199\ufff0'
+            'status', 'Active', 'Veteran', 'prefix', '6085550199\ufff0'
         ]);
         expect(result.body.total_rows).to.equal(1);
         expect(result.body.offset).to.equal(0);
@@ -275,7 +276,7 @@ describe('GET /search phone paging', () => {
         expectReads(result);
         expect(result.plan.digits).to.equal('4145551234');
         expect(result.seen).to.have.lengthOf(1);
-        expect(result.seen[0].startkey[5]).to.equal('4145551234');
+        expect(result.seen[0].startkey[4]).to.equal('4145551234');
         expect(JSON.stringify(result.seen[0].startkey)).to.not.include('14145551234');
         expect(result.body).to.deep.equal({
             total_rows: 0,
@@ -296,11 +297,11 @@ describe('GET /search phone paging', () => {
 
         expectReads(result);
         expect(result.seen[0].startkey).to.deep.equal([
-            'flight', '', 'SSHF-Nov2024', 'Guardian', 'prefix', '6085550100'
+            'flight', 'SSHF-Nov2024', 'Guardian', 'prefix', '6085550100'
         ]);
     });
 
-    it('reads the status+flight scope when both filters are set', async () => {
+    it('forces flight to All and keeps a status-scope row from another flight', async () => {
         const query = {
             phone_num: '6085550100',
             status: 'Active',
@@ -308,18 +309,23 @@ describe('GET /search phone paging', () => {
         };
         const row = viewRow(
             'both',
-            ['status+flight', 'Active', 'SSHF-Nov2024', 'Veteran', 'prefix', '6085550100'],
+            ['status', 'Active', 'Veteran', 'prefix', '6085550100'],
             searchValue({ status: 'Flown', flight: 'OTHER' })
         );
         const result = await run(query, [[row], []]);
 
         expectReads(result);
-        expect(result.plan.scopeKind).to.equal('status+flight');
-        expect(result.seen[0].startkey.slice(0, 3)).to.deep.equal([
-            'status+flight',
+        expect(result.plan.flight).to.equal('All');
+        expect(result.plan.scopeKind).to.equal('status');
+        expect(result.plan.scopeValue).to.equal('Active');
+        expect(result.seen[0].startkey).to.deep.equal([
+            'status',
             'Active',
-            'SSHF-Nov2024'
+            'Veteran',
+            'prefix',
+            '6085550100'
         ]);
+        expect(JSON.stringify(result.seen[0].startkey)).to.not.include('SSHF-Nov2024');
         expect(result.body.rows).to.have.lengthOf(1);
         expect(result.body.rows[0].id).to.equal('both');
         expect(result.body.rows[0].value.status).to.equal('Flown');
@@ -328,19 +334,19 @@ describe('GET /search phone paging', () => {
 
     it('dedupes a 4-digit input that matches a number both ways and prefers day', async () => {
         const query = { phone_num: '1212', status: 'All', flight: 'All', limit: 25 };
-        const day = viewRow('p1', ['all', '', '', 'Veteran', 'last4', '1212'], searchValue({
+        const day = viewRow('p1', ['all', '', 'Veteran', 'last4', '1212'], searchValue({
             name: 'Rex Sampleton',
             phone: '608-555-1212',
             matched_phone: '608-555-1212',
             matched_phone_type: 'day'
         }));
-        const mobile = viewRow('p1', ['all', '', '', 'Veteran', 'prefix', '1212'], searchValue({
+        const mobile = viewRow('p1', ['all', '', 'Veteran', 'prefix', '1212'], searchValue({
             name: 'Rex Sampleton',
             phone: '121-255-5010',
             matched_phone: '121-255-5010',
             matched_phone_type: 'mobile'
         }));
-        const other = viewRow('p2', ['all', '', '', 'Guardian', 'last4', '1212'], searchValue({
+        const other = viewRow('p2', ['all', '', 'Guardian', 'last4', '1212'], searchValue({
             type: 'Guardian',
             name: 'Ann Sample',
             phone: '414-555-1212',
@@ -377,9 +383,9 @@ describe('GET /search phone paging', () => {
     it('sorts by name then id and pages in memory with an exact total', async () => {
         const query = { phone_num: '555', status: 'All', flight: 'All', limit: 1, offset: 1 };
         const rows = [
-            viewRow('z', ['all', '', '', 'Veteran', 'prefix', '555'], searchValue({ name: 'Mira Sample' })),
-            viewRow('b', ['all', '', '', 'Veteran', 'prefix', '555'], searchValue({ name: 'Ann Sample' })),
-            viewRow('a', ['all', '', '', 'Guardian', 'prefix', '555'], searchValue({
+            viewRow('z', ['all', '', 'Veteran', 'prefix', '555'], searchValue({ name: 'Mira Sample' })),
+            viewRow('b', ['all', '', 'Veteran', 'prefix', '555'], searchValue({ name: 'Ann Sample' })),
+            viewRow('a', ['all', '', 'Guardian', 'prefix', '555'], searchValue({
                 type: 'Guardian',
                 name: 'Ann Sample'
             }))
@@ -398,7 +404,7 @@ describe('GET /search phone paging', () => {
         const query = { phone_num: '5551212', status: 'All', flight: 'All', offset: 10, limit: 2 };
         const rows = [0, 1, 2].map((index) => viewRow(
             `p${index}`,
-            ['all', '', '', 'Veteran', 'prefix', '5551212'],
+            ['all', '', 'Veteran', 'prefix', '5551212'],
             searchValue({ name: `Person ${index}` })
         ));
         const result = await run(query, [rows, []]);
@@ -415,7 +421,7 @@ describe('GET /search phone paging', () => {
         const query = { phone_num: '6085550100', status: 'All', flight: 'All', limit: 1 };
         const capped = Array.from({ length: PHONE_FETCH_LIMIT }, (_, index) => viewRow(
             `p${index}`,
-            ['all', '', '', 'Veteran', 'prefix', '6085550100'],
+            ['all', '', 'Veteran', 'prefix', '6085550100'],
             searchValue({ name: `Person ${String(index).padStart(5, '0')}` })
         ));
         const result = await run(query, [capped, []]);

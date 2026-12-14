@@ -5,21 +5,33 @@
  * and the route against these builders. Keep the key layout here and in the
  * view tests the same.
  *
- * Name list keys use prefixRange (lowercase, apostrophes, periods, and all
- * whitespace removed, hyphens kept). Untyped list reads the existing view.
- * Typed list reads the new view. Counts always read the new _count view,
- * one query per type, Veteran then Guardian.
+ * Name list and name count both read the new lowercased-key views. The type
+ * slot is "Veteran", "Guardian", or ANY_TYPE ("*"). "*" is not a document
+ * type and not a query value. It sorts as its own type slot: a range whose
+ * type component is "*" on both bounds cannot include Veteran or Guardian
+ * rows, because CouchDB compares that component before the last-name
+ * component. The query parser rejects type "*" with the type 400.
  *
- * Phone keys are a 6-tuple:
- *   [scopeKind, scopeStatus, scopeFlight, type, mode, digits]
- * scopeKind is "all" | "status" | "flight" | "status+flight".
- * The unused scope slot is "". mode is "prefix" or "last4".
+ * Untyped search uses "*": list [scope..., "*", prefixRange], then one
+ * _count read on those same bounds. Typed search uses the requested type
+ * for both reads. group_level stays 1 for [type, last] and 2 for
+ * [status|flight, type, last]. The old name views and all_by_phone_number2
+ * are not read by GET /search.
+ *
+ * Phone keys are a 5-tuple:
+ *   [scopeKind, scopeValue, type, mode, digits]
+ * scopeKind is "all" | "status" | "flight".
+ * scopeValue is "" for all, the status for status, and the flight id for
+ * flight. scopeKind stays so an empty status does not collide with "all".
+ * The request forces flight to All when status is not All, so there is no
+ * status+flight scope and no second scope slot. mode is "prefix" or "last4".
  */
 import { parsePageLimit, parsePageOffset } from '../models/page_limit.js';
 import { prefixRange } from '../models/paged_response.js';
 import { QueryRequest } from '../models/query_request.js';
 
 export const PERSON_TYPES = ['Veteran', 'Guardian'];
+export const ANY_TYPE = '*';
 export const PHONE_FETCH_LIMIT = 10000;
 export const PHONE_VIEW = 'all_by_scope_and_phone';
 
@@ -29,18 +41,15 @@ export const COUNT_ERROR = 'Failed to count search results';
 export const SEARCH_ERROR = 'Failed to search';
 
 export const NAME_VIEWS = {
-    allList: 'all_by_name',
-    allCount: 'all_by_type_and_name',
-    statusList: 'all_by_status_and_name',
-    statusCount: 'all_by_status_type_and_name',
-    flightList: 'all_by_flight_and_name',
-    flightCount: 'all_by_flight_type_and_name'
+    all: 'all_by_type_and_name',
+    status: 'all_by_status_type_and_name',
+    flight: 'all_by_flight_type_and_name'
 };
 
 const NAME_COUNT_VIEWS = [
-    NAME_VIEWS.allCount,
-    NAME_VIEWS.statusCount,
-    NAME_VIEWS.flightCount
+    NAME_VIEWS.all,
+    NAME_VIEWS.status,
+    NAME_VIEWS.flight
 ];
 
 export function isNameCountView(viewName) {
@@ -74,76 +83,46 @@ function defaults(input) {
     };
 }
 
-function nameScope(fields) {
-    let { status, flight } = fields;
+function forceFlight(status, flight) {
     if (status !== 'All' && flight !== 'All') {
-        flight = 'All';
+        return 'All';
     }
+    return flight;
+}
+
+function nameScope(fields) {
+    const status = fields.status;
+    const flight = forceFlight(status, fields.flight);
     const range = prefixRange(fields.lastname);
-    const types = fields.type ? [fields.type] : PERSON_TYPES.slice();
+    const typeSlot = fields.type || ANY_TYPE;
+    let scopeParts = [];
+    let view = NAME_VIEWS.all;
+    let countGroupLevel = 1;
 
     if (status !== 'All') {
-        const countFor = (personType) => ({
-            type: personType,
-            start: [status, personType, range.startkey],
-            end: [status, personType, range.endkey]
-        });
-        const typed = Boolean(fields.type);
-        return {
-            status,
-            flight,
-            lastnameKey: range.startkey,
-            listView: typed ? NAME_VIEWS.statusCount : NAME_VIEWS.statusList,
-            countView: NAME_VIEWS.statusCount,
-            listReduce: typed ? false : null,
-            listStart: typed ? [status, fields.type, range.startkey] : [status, range.startkey],
-            listEnd: typed ? [status, fields.type, range.endkey] : [status, range.endkey],
-            countGroupLevel: 2,
-            types,
-            counts: types.map(countFor)
-        };
+        scopeParts = [status];
+        view = NAME_VIEWS.status;
+        countGroupLevel = 2;
+    } else if (flight !== 'All') {
+        scopeParts = [flight];
+        view = NAME_VIEWS.flight;
+        countGroupLevel = 2;
     }
 
-    if (flight !== 'All') {
-        const countFor = (personType) => ({
-            type: personType,
-            start: [flight, personType, range.startkey],
-            end: [flight, personType, range.endkey]
-        });
-        const typed = Boolean(fields.type);
-        return {
-            status,
-            flight,
-            lastnameKey: range.startkey,
-            listView: typed ? NAME_VIEWS.flightCount : NAME_VIEWS.flightList,
-            countView: NAME_VIEWS.flightCount,
-            listReduce: typed ? false : null,
-            listStart: typed ? [flight, fields.type, range.startkey] : [flight, range.startkey],
-            listEnd: typed ? [flight, fields.type, range.endkey] : [flight, range.endkey],
-            countGroupLevel: 2,
-            types,
-            counts: types.map(countFor)
-        };
-    }
-
-    const countFor = (personType) => ({
-        type: personType,
-        start: [personType, range.startkey],
-        end: [personType, range.endkey]
-    });
-    const typed = Boolean(fields.type);
+    const start = [...scopeParts, typeSlot, range.startkey];
+    const end = [...scopeParts, typeSlot, range.endkey];
     return {
         status,
         flight,
         lastnameKey: range.startkey,
-        listView: typed ? NAME_VIEWS.allCount : NAME_VIEWS.allList,
-        countView: NAME_VIEWS.allCount,
-        listReduce: typed ? false : null,
-        listStart: typed ? [fields.type, range.startkey] : [range.startkey],
-        listEnd: typed ? [fields.type, range.endkey] : [range.endkey],
-        countGroupLevel: 1,
-        types,
-        counts: types.map(countFor)
+        listView: view,
+        countView: view,
+        listReduce: false,
+        listStart: start,
+        listEnd: end,
+        countGroupLevel,
+        types: [typeSlot],
+        counts: [{ type: typeSlot, start, end }]
     };
 }
 
@@ -172,16 +151,14 @@ export function namePlan(input = {}) {
 }
 
 function phoneScope(status, flight) {
-    if (status !== 'All' && flight !== 'All') {
-        return { scopeKind: 'status+flight', scopeStatus: status, scopeFlight: flight };
-    }
+    flight = forceFlight(status, flight);
     if (flight !== 'All') {
-        return { scopeKind: 'flight', scopeStatus: '', scopeFlight: flight };
+        return { status, flight, scopeKind: 'flight', scopeValue: flight };
     }
     if (status !== 'All') {
-        return { scopeKind: 'status', scopeStatus: status, scopeFlight: '' };
+        return { status, flight, scopeKind: 'status', scopeValue: status };
     }
-    return { scopeKind: 'all', scopeStatus: '', scopeFlight: '' };
+    return { status, flight, scopeKind: 'all', scopeValue: '' };
 }
 
 export function phonePlan(input = {}) {
@@ -194,39 +171,19 @@ export function phonePlan(input = {}) {
 
     for (const mode of modes) {
         for (const personType of types) {
+            const prefix = [scope.scopeKind, scope.scopeValue, personType, mode];
             if (mode === 'prefix') {
                 reads.push({
                     mode,
                     type: personType,
-                    start: [
-                        scope.scopeKind,
-                        scope.scopeStatus,
-                        scope.scopeFlight,
-                        personType,
-                        'prefix',
-                        digits
-                    ],
-                    end: [
-                        scope.scopeKind,
-                        scope.scopeStatus,
-                        scope.scopeFlight,
-                        personType,
-                        'prefix',
-                        `${digits}\ufff0`
-                    ]
+                    start: [...prefix, digits],
+                    end: [...prefix, `${digits}\ufff0`]
                 });
             } else {
                 reads.push({
                     mode,
                     type: personType,
-                    key: [
-                        scope.scopeKind,
-                        scope.scopeStatus,
-                        scope.scopeFlight,
-                        personType,
-                        'last4',
-                        digits
-                    ]
+                    key: [...prefix, digits]
                 });
             }
         }
@@ -238,12 +195,11 @@ export function phonePlan(input = {}) {
         digits,
         modes,
         scopeKind: scope.scopeKind,
-        scopeStatus: scope.scopeStatus,
-        scopeFlight: scope.scopeFlight,
+        scopeValue: scope.scopeValue,
         type: fields.type,
         types,
-        status: fields.status,
-        flight: fields.flight,
+        status: scope.status,
+        flight: scope.flight,
         lastname: fields.lastname,
         offset: fields.offset,
         limit: fields.limit,
@@ -256,10 +212,9 @@ export function phoneScopeTuples(doc) {
     const status = (doc.flight && doc.flight.status) || '';
     const flightId = (doc.flight && doc.flight.id) || '';
     return [
-        ['all', '', ''],
-        ['status', status, ''],
-        ['flight', '', flightId],
-        ['status+flight', status, flightId]
+        ['all', ''],
+        ['status', status],
+        ['flight', flightId]
     ];
 }
 
@@ -297,17 +252,16 @@ export function expectedPhoneEmits(doc) {
     const phones = phonesToIndex(doc);
     const emits = [];
     for (const phone of phones) {
-        for (const [scopeKind, scopeStatus, scopeFlight] of phoneScopeTuples(doc)) {
+        for (const [scopeKind, scopeValue] of phoneScopeTuples(doc)) {
             emits.push({
-                key: [scopeKind, scopeStatus, scopeFlight, doc.type, 'prefix', phone.digits],
+                key: [scopeKind, scopeValue, doc.type, 'prefix', phone.digits],
                 phone
             });
             if (phone.digits.length >= 4) {
                 emits.push({
                     key: [
                         scopeKind,
-                        scopeStatus,
-                        scopeFlight,
+                        scopeValue,
                         doc.type,
                         'last4',
                         phone.digits.slice(-4)

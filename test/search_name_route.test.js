@@ -10,32 +10,28 @@
  * offset, not CouchDB's offset. rows keep the list view's id, key, and
  * value. Name values do not gain matched_phone or matched_phone_type.
  *
- * Untyped name search reads the existing view (all_by_name,
- * all_by_status_and_name, or all_by_flight_and_name) with prefixRange,
- * descending=false, limit = page size + 1, and skip only when offset > 0.
- * No reduce, group_level, key, or include_docs on that read.
- * total_rows is the sum of the Veteran and Guardian _count reads on the
- * matching new view. Count queries are reduce=true, group_level 1 for
- * [type, last] and 2 for [status|flight, type, last], with the same
- * prefix range. An empty count rows array is 0. The count is rows[0].value.
- * Order is list, then Veteran, then Guardian.
+ * Every name search reads a new lowercased-key view. The type slot is
+ * "Veteran", "Guardian", or "*" when type is omitted. "*" is the any-type
+ * sentinel, not a query value. Untyped list bounds are
+ * [scope..., "*", prefixRange]. Untyped total_rows is one _count read on
+ * those same "*" bounds, not a Veteran plus Guardian sum. Typed search
+ * uses the requested type for the list and for that one count.
+ * GET /search does not read all_by_name, all_by_status_and_name,
+ * all_by_flight_and_name, or all_by_phone_number2.
  *
- * Typed name search reads the new view with reduce=false and the same
- * skip and limit-plus-one rule, then one count query for that type.
+ * The list read uses descending=false, reduce=false, limit = page size + 1,
+ * and skip only when offset > 0. It omits group_level, key, and include_docs.
+ * Count queries are reduce=true, group_level 1 for [type, last] and 2 for
+ * [status|flight, type, last], with the same prefix range. An empty count
+ * rows array is 0. The count is rows[0].value. Order is the list read,
+ * then that one count.
  *
  * has_more comes from splitLimitPlusOne on the list rows, including when
  * that disagrees with total_rows. A list response that is not ok is 500
  * "Failed to search" and does not issue a count read. A count response
  * that is not ok is 500 "Failed to count search results" and does not
- * fall back to the list total_rows. The first failing count stops the
- * rest. Validation is 400 and does not fetch. DatabaseSessionError is 503.
- *
- * Ambiguity, pinned as written rather than "fixed": the untyped list uses
- * the existing case-unchanged views with a lowercased prefix. Stored
- * "Sampleton" is outside the CouchDB range ["sampleton", "sampleton\ufff0"].
- * Typed search does not have that gap. These tests do not merge the two
- * typed views to paper over it. total_rows can therefore disagree with
- * the rows the untyped list returns.
+ * fall back to the list total_rows. Validation is 400 and does not fetch.
+ * DatabaseSessionError is 503.
  */
 import { expect } from 'chai';
 import sinon from 'sinon';
@@ -205,35 +201,43 @@ describe('GET /search name paging', () => {
 
     it('uses the same lowercased true prefix for SMITH and smith', async () => {
         const rows = [
-            viewRow('p1', ['smith'], searchValue())
+            viewRow('p1', ['*', 'smith'], searchValue())
         ];
         for (const lastname of ['SMITH', 'smith', "S.M.I.T.H"]) {
             const query = { status: 'All', flight: 'All', lastname, limit: 25 };
             const plan = namePlan(query);
-            const result = await run(query, nameRespond(plan, rows, { Veteran: 1, Guardian: 0 }));
+            const result = await run(query, nameRespond(plan, rows, { '*': 1 }));
 
             expectNameReads(result.seen, plan);
-            expect(result.seen[0].startkey).to.deep.equal(['smith']);
-            expect(result.seen[0].endkey).to.deep.equal(['smith\ufff0']);
+            expect(result.seen.map((call) => call.view)).to.deep.equal([
+                'all_by_type_and_name',
+                'all_by_type_and_name'
+            ]);
+            expect(result.seen[0].startkey).to.deep.equal(['*', 'smith']);
+            expect(result.seen[0].endkey).to.deep.equal(['*', 'smith\ufff0']);
+            expect(result.seen[0].reduce).to.equal('false');
+            expect(result.seen[1].startkey).to.deep.equal(['*', 'smith']);
+            expect(result.seen[1].reduce).to.equal('true');
+            expect(result.seen[1].groupLevel).to.equal('1');
             expect(result.body.total_rows).to.equal(1);
             expect(result.body.offset).to.equal(0);
             expect(result.body.has_more).to.equal(false);
         }
     });
 
-    it('prefixes a status search and sums the two typed counts', async () => {
+    it('prefixes a status search and reads one any-type count', async () => {
         const query = { status: 'Active', lastname: "O'Sample", limit: 2, offset: 0 };
         const plan = namePlan(query);
         const rows = [
-            viewRow('p1', ['Active', 'osample'], searchValue({ name: 'Ann Osamp' })),
-            viewRow('p2', ['Active', 'osampleton'], searchValue({ name: 'Rex Osamp' })),
-            viewRow('p3', ['Active', 'osampleton'], searchValue({ name: 'Extra Osamp' }))
+            viewRow('p1', ['Active', '*', 'osample'], searchValue({ name: 'Ann Osamp' })),
+            viewRow('p2', ['Active', '*', 'osampleton'], searchValue({ name: 'Rex Osamp' })),
+            viewRow('p3', ['Active', '*', 'osampleton'], searchValue({ name: 'Extra Osamp' }))
         ];
-        const result = await run(query, nameRespond(plan, rows, { Veteran: 4, Guardian: 3 }));
+        const result = await run(query, nameRespond(plan, rows, { '*': 7 }));
 
         expectNameReads(result.seen, plan);
-        expect(result.seen[0].view).to.equal('all_by_status_and_name');
-        expect(result.seen[0].endkey).to.deep.equal(['Active', 'osample\ufff0']);
+        expect(result.seen[0].view).to.equal('all_by_status_type_and_name');
+        expect(result.seen[0].endkey).to.deep.equal(['Active', '*', 'osample\ufff0']);
         expect(result.seen[0].limit).to.equal('3');
         expect(result.seen[0].skip).to.equal(null);
         expect(result.status).to.equal(200);
@@ -256,14 +260,14 @@ describe('GET /search name paging', () => {
         };
         const plan = namePlan(query);
         const rows = [
-            viewRow('p9', ['SSHF-Nov2024', 'sample'], searchValue())
+            viewRow('p9', ['SSHF-Nov2024', '*', 'sample'], searchValue())
         ];
-        const result = await run(query, nameRespond(plan, rows, { Veteran: 2, Guardian: 'empty' }));
+        const result = await run(query, nameRespond(plan, rows, { '*': 2 }));
 
         expectNameReads(result.seen, plan);
-        expect(result.seen[0].view).to.equal('all_by_flight_and_name');
-        expect(result.seen[0].startkey).to.deep.equal(['SSHF-Nov2024', 'sample']);
-        expect(result.seen[0].endkey).to.deep.equal(['SSHF-Nov2024', 'sample\ufff0']);
+        expect(result.seen[0].view).to.equal('all_by_flight_type_and_name');
+        expect(result.seen[0].startkey).to.deep.equal(['SSHF-Nov2024', '*', 'sample']);
+        expect(result.seen[0].endkey).to.deep.equal(['SSHF-Nov2024', '*', 'sample\ufff0']);
         expect(result.seen[0].skip).to.equal('12');
         expect(result.seen[0].limit).to.equal('2');
         expect(result.body.total_rows).to.equal(2);
@@ -323,7 +327,7 @@ describe('GET /search name paging', () => {
     it('echoes an offset past the end and keeps the exact total', async () => {
         const query = { status: 'All', flight: 'All', lastname: 'Sample', offset: 50, limit: 10 };
         const plan = namePlan(query);
-        const result = await run(query, nameRespond(plan, [], { Veteran: 6, Guardian: 1 }));
+        const result = await run(query, nameRespond(plan, [], { '*': 7 }));
 
         expectNameReads(result.seen, plan);
         expect(result.seen[0].skip).to.equal('50');
@@ -338,18 +342,21 @@ describe('GET /search name paging', () => {
     it('clamps offset 10001 to skip 10000', async () => {
         const query = { status: 'Active', lastname: 'Sample', offset: '10001', limit: 1 };
         const plan = namePlan(query);
-        const result = await run(query, nameRespond(plan, [], { Veteran: 0, Guardian: 0 }));
+        const result = await run(query, nameRespond(plan, [], { '*': 'empty' }));
 
         expect(plan.offset).to.equal(10000);
+        expect(result.seen).to.have.lengthOf(2);
+        expect(result.seen[1].startkey).to.deep.equal(['Active', '*', 'sample']);
         expect(result.seen[0].skip).to.equal('10000');
         expect(result.body.offset).to.equal(10000);
+        expect(result.body.total_rows).to.equal(0);
     });
 
     it('reads at most 101 rows when limit is 100 or 101', async () => {
         for (const limit of [100, 101, '10000000']) {
             const query = { status: 'All', flight: 'All', lastname: 'Sample', limit };
             const plan = namePlan(query);
-            const result = await run(query, nameRespond(plan, [], { Veteran: 0, Guardian: 0 }));
+            const result = await run(query, nameRespond(plan, [], { '*': 0 }));
 
             expect(plan.couchLimit).to.equal(101);
             expect(result.seen[0].limit).to.equal('101');
@@ -361,10 +368,10 @@ describe('GET /search name paging', () => {
         const plan = namePlan(query);
         const rows = [1, 2, 3].map((index) => viewRow(
             `p${index}`,
-            ['sample'],
+            ['*', 'sample'],
             searchValue({ name: `Person ${index}` })
         ));
-        const result = await run(query, nameRespond(plan, rows, { Veteran: 1, Guardian: 0 }));
+        const result = await run(query, nameRespond(plan, rows, { '*': 1 }));
 
         expect(result.body.total_rows).to.equal(1);
         expect(result.body.has_more).to.equal(true);
@@ -396,7 +403,7 @@ describe('GET /search name paging', () => {
     it('returns 500 when a count read fails and does not use the list total', async () => {
         const query = { status: 'Active', lastname: 'Sample' };
         const plan = namePlan(query);
-        const rows = [viewRow('p1', ['Active', 'sample'], searchValue())];
+        const rows = [viewRow('p1', ['Active', '*', 'sample'], searchValue())];
         const result = await run(query, (call, index) => {
             if (index === 0) {
                 return jsonResponse({ total_rows: 99999, offset: 0, rows });
@@ -407,6 +414,8 @@ describe('GET /search name paging', () => {
         expect(result.seen).to.have.lengthOf(2);
         expect(result.seen[1].reduce).to.equal('true');
         expect(result.seen[1].view).to.equal(plan.countView);
+        expect(result.seen[1].startkey).to.deep.equal(['Active', '*', 'sample']);
+        expect(result.seen[1].endkey).to.deep.equal(['Active', '*', 'sample\ufff0']);
         expect(result.status).to.equal(500);
         expect(result.body).to.deep.equal({ error: COUNT_ERROR });
         expect(JSON.stringify(result.body)).to.not.include('99999');

@@ -8,7 +8,9 @@
  * This file does not edit test/search_request.test.js. That file still
  * expects wide "\ufff0" end keys, case-unchanged last-name keys, couch
  * limit equal to the page size, and all_by_phone_number2. Implementation
- * updates those cases in the ways the owner already approved.
+ * updates those cases in the ways the owner already approved, including the
+ * revisions in the PR body (new name views for every name search, "*" type
+ * slot, phone flight forced to All, 5-tuple phone keys).
  *
  * Pinned model contract:
  * - limit stays parsePageLimit(limit, 25, 100). "10abc" is 25, not 10.
@@ -17,8 +19,9 @@
  *   plan().offset is what the route sends as skip when it is greater than 0.
  * - type is optional. Omitted and null mean no type filter. The only valid
  *   strings are Veteran and Guardian. Anything else, including "",
- *   "veteran", surrounding spaces, and a repeated query array, throws
+ *   "veteran", "*", surrounding spaces, and a repeated query array, throws
  *   "Validation failed: type must be Veteran or Guardian". No trimming.
+ *   "*" is the view's any-type slot. It is not a request value.
  * - A provided phone_num is normalized before the length check: strip
  *   non-digits, then drop one leading 1 only when the result is exactly 11
  *   digits. Fewer than 3 digits after that throws the existing phone error.
@@ -26,16 +29,16 @@
  *   is a name search.
  * - lastname is kept raw. lastnameKey is normalizeLastName / prefixRange.
  *   Hyphens stay. This replaces the case-unchanged strip.
- * - Status other than All still forces flight to All on a name search.
- *   A phone search does not force flight.
- * - plan() is the path selector. Name plans carry the list view, the
- *   limit+1 list range, and one count range per type. Phone plans carry
- *   the all_by_scope_and_phone reads described in test/search_paging_contract.js.
- * - toJSON adds offset and type (null when unset). viewName is the list
+ * - Status other than All forces flight to All on name and phone searches.
+ * - plan() is the path selector. Every name plan reads one new view for
+ *   the list and one count, with type slot Veteran, Guardian, or "*".
+ *   Phone plans carry the all_by_scope_and_phone reads described in
+ *   test/search_paging_contract.js.
+ * - toJSON adds offset and type (null when unset). viewName is the name
  *   view for a name search and all_by_scope_and_phone for a phone search.
  *   getViewName() returns that same view. toQueryParams() describes the
- *   name list read only (limit+1, true prefix, skip when offset > 0,
- *   reduce=false only on a typed list).
+ *   name list read only (limit+1, true prefix, reduce=false, skip when
+ *   offset > 0).
  */
 import { expect } from 'chai';
 import { SearchRequest } from '../models/search_request.js';
@@ -144,7 +147,7 @@ describe('SearchRequest paging and phone plan', () => {
             });
         }
 
-        for (const type of ['', 'veteran', 'guardian', ' Veteran', 'Guardian ', 'VeteranApp', 'Nope', 1, true]) {
+        for (const type of ['', 'veteran', 'guardian', ' Veteran', 'Guardian ', 'VeteranApp', 'Nope', '*', 1, true]) {
             it(`rejects type ${JSON.stringify(type)}`, () => {
                 expect(() => request({ type, status: 'All', flight: 'All' })).to.throw(TYPE_ERROR);
             });
@@ -196,10 +199,16 @@ describe('SearchRequest paging and phone plan', () => {
             const upper = request({ status: 'Active', lastname: 'SMITH' }).plan();
             const lower = request({ status: 'Active', lastname: 'smith' }).plan();
 
-            expect(upper.listStart).to.deep.equal(lower.listStart);
-            expect(upper.listEnd).to.deep.equal(lower.listEnd);
-            expect(upper.listEnd[1]).to.equal('smith\ufff0');
-            expect(upper.counts.map((count) => count.end[2])).to.deep.equal(['smith\ufff0', 'smith\ufff0']);
+            expect(upper.listView).to.equal('all_by_status_type_and_name');
+            expect(upper.listStart).to.deep.equal(['Active', '*', 'smith']);
+            expect(upper.listEnd).to.deep.equal(['Active', '*', 'smith\ufff0']);
+            expect(lower.listStart).to.deep.equal(upper.listStart);
+            expect(lower.listEnd).to.deep.equal(upper.listEnd);
+            expect(upper.counts).to.deep.equal([{
+                type: '*',
+                start: ['Active', '*', 'smith'],
+                end: ['Active', '*', 'smith\ufff0']
+            }]);
         });
     });
 
@@ -276,15 +285,18 @@ describe('SearchRequest paging and phone plan', () => {
             expect(params.get('key')).to.equal(null);
         });
 
-        it('omits skip and reduce on an untyped first page', () => {
+        it('omits skip and sets reduce false on an untyped first page', () => {
             const search = request({ status: 'Active', lastname: 'Sample', offset: 0 });
             const params = new URLSearchParams(search.toQueryParams());
             const plan = search.plan();
 
             expect(params.get('skip')).to.equal(null);
-            expect(params.get('reduce')).to.equal(null);
+            expect(params.get('reduce')).to.equal('false');
             expect(JSON.parse(params.get('endkey'))).to.deep.equal(plan.listEnd);
-            expect(plan.listEnd).to.deep.equal(['Active', 'sample\ufff0']);
+            expect(plan.listView).to.equal('all_by_status_type_and_name');
+            expect(plan.listEnd).to.deep.equal(['Active', '*', 'sample\ufff0']);
+            expect(plan.counts).to.have.lengthOf(1);
+            expect(plan.counts[0].type).to.equal('*');
         });
     });
 
@@ -340,7 +352,7 @@ describe('SearchRequest paging and phone plan', () => {
             expect(five.reads).to.have.lengthOf(2);
         });
 
-        it('does not force flight to All when status and flight are both set', () => {
+        it('forces flight to All and uses the status scope when both are set', () => {
             const data = {
                 phone_num: '608-555-0100',
                 status: 'Active',
@@ -350,22 +362,26 @@ describe('SearchRequest paging and phone plan', () => {
             const search = request(data);
             const plan = phonePlan(data);
 
-            expect(search.flight).to.equal('SSHF-Nov2024');
+            expect(search.flight).to.equal('All');
             expect(search.plan()).to.deep.equal(plan);
-            expect(plan.scopeKind).to.equal('status+flight');
-            expect(plan.reads[0].start.slice(0, 3)).to.deep.equal([
-                'status+flight',
+            expect(plan.scopeKind).to.equal('status');
+            expect(plan.scopeValue).to.equal('Active');
+            expect(plan.reads[0].start).to.deep.equal([
+                'status',
                 'Active',
-                'SSHF-Nov2024'
+                'Veteran',
+                'prefix',
+                '6085550100'
             ]);
+            expect(JSON.stringify(plan.reads)).to.not.include('SSHF-Nov2024');
         });
 
         it('uses the Active status scope when status is omitted', () => {
             const plan = request({ phone_num: '6085550100' }).plan();
 
             expect(plan.scopeKind).to.equal('status');
-            expect(plan.scopeStatus).to.equal('Active');
-            expect(plan.scopeFlight).to.equal('');
+            expect(plan.scopeValue).to.equal('Active');
+            expect(plan.flight).to.equal('All');
             expect(plan.types).to.deep.equal(['Veteran', 'Guardian']);
         });
 
@@ -405,11 +421,11 @@ describe('SearchRequest paging and phone plan', () => {
             }).plan();
 
             expect(all.scopeKind).to.equal('all');
-            expect(all.reads[0].start.slice(0, 3)).to.deep.equal(['all', '', '']);
+            expect(all.reads[0].start.slice(0, 2)).to.deep.equal(['all', '']);
             expect(status.scopeKind).to.equal('status');
-            expect(status.reads[0].start.slice(0, 3)).to.deep.equal(['status', 'Flown', '']);
+            expect(status.reads[0].start.slice(0, 2)).to.deep.equal(['status', 'Flown']);
             expect(flight.scopeKind).to.equal('flight');
-            expect(flight.reads[0].start.slice(0, 3)).to.deep.equal(['flight', '', 'SSHF-Nov2024']);
+            expect(flight.reads[0].start.slice(0, 2)).to.deep.equal(['flight', 'SSHF-Nov2024']);
             expect(all.fetchLimit).to.equal(10000);
             expect(status.fetchLimit).to.equal(10000);
             expect(flight.fetchLimit).to.equal(10000);
