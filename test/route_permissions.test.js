@@ -711,4 +711,49 @@ describe('Phase 3 route permissions', () => {
             expect(global.fetch.called).to.equal(false);
         });
     });
+
+    describe('GET /review/applications/counts', () => {
+        it('requires applications:review', () => {
+            expect(ROUTE_PERMISSIONS['GET /review/applications/counts'])
+                .to.deep.equal(['applications:review']);
+            expect(ROUTE_PERMISSIONS['GET /review/applications/counts'])
+                .to.deep.equal(ROUTE_PERMISSIONS['GET /review/applications']);
+        });
+
+        it('is mounted before GET /review/applications/:id', () => {
+            const getPaths = [];
+            for (const layer of app._router.stack) {
+                if (!layer.route || !layer.route.methods.get) {
+                    continue;
+                }
+                getPaths.push(layer.route.path);
+            }
+            const countsAt = getPaths.indexOf('/review/applications/counts');
+            const idAt = getPaths.indexOf('/review/applications/:id');
+
+            expect(countsAt, 'GET /review/applications/counts is mounted').to.be.at.least(0);
+            expect(idAt, 'GET /review/applications/:id is mounted').to.be.at.least(0);
+            expect(countsAt).to.be.below(idAt);
+        });
+
+        it('mounts authenticate, applications:review, reviewDbSession, and listReviewApplicationCounts', () => {
+            const routes = listRoutes();
+            const list = routes.find((item) => item.key === 'GET /review/applications');
+            const counts = routes.find((item) => item.key === 'GET /review/applications/counts');
+
+            expect(counts, 'GET /review/applications/counts is mounted').to.exist;
+            expect(counts.stack.map((layer) => layer.handle.name)).to.deep.equal([
+                'authenticate',
+                'requirePermission',
+                'session',
+                'listReviewApplicationCounts'
+            ]);
+            expect(counts.stack.map((layer) => layer.handle.name).slice(0, -1)).to.deep.equal(
+                list.stack.map((layer) => layer.handle.name).slice(0, -1)
+            );
+            expect(counts.stack[1].handle.requiredPermissions).to.deep.equal(['applications:review']);
+            expect(counts.stack[2].handle).to.equal(reviewDbSession);
+            expect(counts.stack[2].handle).to.not.equal(dbSession);
+        });
+    });
 });
