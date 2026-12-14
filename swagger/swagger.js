@@ -136,6 +136,7 @@ const definition = {
       'ReviewApplicationIntake',
       'ReviewApplicationSummary',
       'ReviewApplicationList',
+      'ReviewApplicationCounts',
       'ReviewApplicationStatusUpdate',
       'ReviewApplicationAcceptResult',
       'PossibleMatch',

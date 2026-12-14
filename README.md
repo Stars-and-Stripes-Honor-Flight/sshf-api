@@ -103,6 +103,8 @@ View and list source for `_design/basic` is under `couchdb/design/basic/`. The r
 
 **GET /waitlist (API 2.2.0+):** deploy the updated `basic` design so `waitlist_veterans` and `waitlist_guardians` emit filter metadata in view values, then allow those views to finish reindexing before rolling out the API build. The handler reads the full waitlist view (up to 10,000 keys) and filters in the API layer.
 
+**GET /review/applications paging and counts (API 2.2.0+):** apply the updated `hf-app-review` design (`apps_by_status_type` with `_count` reduce and `apps_by_status_last_name`; rebuilds the whole hf-app-review index, so prefer off-hours), wait for the CouchDB indexes to finish building, then deploy the API build.
+
 Reviewers with `applications:review` can call **`GET /review/applications/{id}/possible-matches`** to load scored duplicate candidates from the logistics and review databases. The handler queries at most **100 rows per view key** (last name and each phone); extra documents sharing that key are not retrieved. Set `MATCH_PROMPT_THRESHOLD` to control the minimum score (default 50).
 
 ### Data parity harness (optional, live databases)

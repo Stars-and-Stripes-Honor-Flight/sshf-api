@@ -366,6 +366,13 @@ describe('Review Applications Route Handlers', () => {
 
         it('should list applications with default status and limit', async () => {
             global.fetch.callsFake(async (url) => {
+                if (url.includes('reduce=true')) {
+                    return {
+                        ok: true,
+                        status: 200,
+                        json: async () => ({ rows: [{ key: ['New'], value: 1 }] })
+                    };
+                }
                 expect(url).to.include('/hf_apps/_design/hf-app-review/_view/new_apps');
                 expect(url).to.include(
                     `startkey=${encodeURIComponent(JSON.stringify(['New', '9']))}`
@@ -374,7 +381,7 @@ describe('Review Applications Route Handlers', () => {
                     `endkey=${encodeURIComponent(JSON.stringify(['New', '0']))}`
                 );
                 expect(url).to.include('descending=true');
-                expect(url).to.include('limit=25');
+                expect(url).to.include('limit=26');
                 return {
                     ok: true,
                     status: 200,
@@ -409,13 +416,20 @@ describe('Review Applications Route Handlers', () => {
             req.query = { status: 'Hold', limit: '50' };
 
             global.fetch.callsFake(async (url) => {
+                if (url.includes('reduce=true')) {
+                    return {
+                        ok: true,
+                        status: 200,
+                        json: async () => ({ rows: [] })
+                    };
+                }
                 expect(url).to.include(
                     `startkey=${encodeURIComponent(JSON.stringify(['Hold', '9']))}`
                 );
                 expect(url).to.include(
                     `endkey=${encodeURIComponent(JSON.stringify(['Hold', '0']))}`
                 );
-                expect(url).to.include('limit=50');
+                expect(url).to.include('limit=51');
                 return {
                     ok: true,
                     status: 200,
@@ -432,7 +446,14 @@ describe('Review Applications Route Handlers', () => {
             req.query = { limit: '9999' };
 
             global.fetch.callsFake(async (url) => {
-                expect(url).to.include('limit=500');
+                if (url.includes('reduce=true')) {
+                    return {
+                        ok: true,
+                        status: 200,
+                        json: async () => ({ rows: [] })
+                    };
+                }
+                expect(url).to.include('limit=501');
                 return {
                     ok: true,
                     status: 200,
@@ -449,7 +470,14 @@ describe('Review Applications Route Handlers', () => {
             req.query = { limit: '0' };
 
             global.fetch.callsFake(async (url) => {
-                expect(url).to.include('limit=1');
+                if (url.includes('reduce=true')) {
+                    return {
+                        ok: true,
+                        status: 200,
+                        json: async () => ({ rows: [] })
+                    };
+                }
+                expect(url).to.include('limit=2');
                 return {
                     ok: true,
                     status: 200,
@@ -466,7 +494,14 @@ describe('Review Applications Route Handlers', () => {
             req.query = { limit: 'abc' };
 
             global.fetch.callsFake(async (url) => {
-                expect(url).to.include('limit=25');
+                if (url.includes('reduce=true')) {
+                    return {
+                        ok: true,
+                        status: 200,
+                        json: async () => ({ rows: [] })
+                    };
+                }
+                expect(url).to.include('limit=26');
                 return {
                     ok: true,
                     status: 200,

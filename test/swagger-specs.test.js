@@ -722,4 +722,100 @@ describe('OpenAPI spec generation', () => {
         expect(position.type).to.equal('integer');
         expect(position.minimum).to.equal(1);
     });
+
+    it('documents offset, type, and lastname on GET /review/applications and keeps limit at 1-500', () => {
+        expect(specs.info.version).to.equal('2.2.0');
+
+        const operation = specs.paths['/review/applications']?.get;
+        expect(operation, 'missing GET /review/applications').to.be.an('object');
+        const byName = Object.fromEntries((operation.parameters || []).map((param) => [param.name, param]));
+
+        for (const name of ['status', 'limit', 'offset', 'type', 'lastname']) {
+            expect(byName[name], `missing query param ${name}`).to.be.an('object');
+            expect(byName[name].in).to.equal('query');
+        }
+
+        expect(byName.status.schema.enum).to.deep.equal(['New', 'Hold', 'Accepted', 'Rejected', 'Trash']);
+        expect(byName.status.schema.default).to.equal('New');
+        expect(byName.limit.schema.type).to.equal('integer');
+        expect(byName.limit.schema.minimum).to.equal(1);
+        expect(byName.limit.schema.maximum).to.equal(500);
+        expect(byName.limit.schema.default).to.equal(25);
+
+        expect(byName.offset.required).to.not.equal(true);
+        expect(byName.offset.schema.type).to.equal('integer');
+        expect(byName.offset.schema.minimum).to.equal(0);
+        expect(byName.offset.schema.maximum).to.equal(10000);
+        expect(byName.offset.schema.default).to.equal(0);
+
+        expect(byName.type.required).to.not.equal(true);
+        expect(byName.type.schema.enum).to.deep.equal(['VeteranApp', 'GuardianApp']);
+
+        expect(byName.lastname.required).to.not.equal(true);
+        expect(byName.lastname.schema.type).to.equal('string');
+        expect(byName.lastname.description || '').to.match(/prefix/i);
+        expect(byName.lastname.description || '').to.match(/apostrophe|punctuation|period/i);
+
+        expect(operation.responses['200'].content['application/json'].schema.$ref)
+            .to.equal('#/components/schemas/ReviewApplicationList');
+    });
+
+    it('redefines ReviewApplicationList total_rows and offset and adds has_more', () => {
+        expect(specs.info.version).to.equal('2.2.0');
+
+        const schema = specs.components?.schemas?.ReviewApplicationList;
+        expect(schema, 'missing schema ReviewApplicationList').to.be.an('object');
+        expect(schema.properties.rows.items.$ref).to.equal('#/components/schemas/ReviewApplicationSummary');
+        expect(schema.required, 'ReviewApplicationList.required').to.be.an('array');
+        expect(schema.required).to.include.members(['rows', 'total_rows', 'offset', 'has_more']);
+        expect(schema.properties.total_rows.type).to.equal('integer');
+        expect(schema.properties.offset.type).to.equal('integer');
+        expect(schema.properties.has_more.type).to.equal('boolean');
+        expect(schema.properties.total_rows.description).to.equal(
+            'Exact number of applications in this status after the type and last-name filters, before paging'
+        );
+        expect(schema.properties.offset.description).to.equal(
+            'Zero-based offset requested by the caller, after clamping to 0-10000'
+        );
+        expect(schema.properties.has_more.description).to.equal(
+            'True when another page of matching applications exists after this one'
+        );
+    });
+
+    it('documents GET /review/applications/counts with ReviewApplicationCounts', () => {
+        expect(specs.info.version).to.equal('2.2.0');
+
+        const operation = specs.paths['/review/applications/counts']?.get;
+        expect(operation, 'missing GET /review/applications/counts').to.be.an('object');
+        expect(operation['x-required-permission']).to.equal('applications:review');
+        expect(operation.security).to.deep.equal([{ GoogleAuth: [] }]);
+        expect((operation.parameters || []).filter((param) => param.in === 'query')).to.deep.equal([]);
+        expect(operation.description || '').to.match(/query parameters are ignored/i);
+        expect(operation.responses).to.include.all.keys('200', '401', '403', '500', '503');
+        expect(operation.responses['200'].content['application/json'].schema.$ref)
+            .to.equal('#/components/schemas/ReviewApplicationCounts');
+
+        const schema = specs.components?.schemas?.ReviewApplicationCounts;
+        expect(schema, 'missing schema ReviewApplicationCounts').to.be.an('object');
+        expect(schema.type).to.equal('object');
+        expect(schema.required).to.include.members(['counts', 'by_type']);
+
+        const statuses = ['New', 'Hold', 'Accepted', 'Rejected', 'Trash'];
+        expect(schema.properties.counts.type).to.equal('object');
+        expect(schema.properties.counts.required).to.deep.equal(statuses);
+        expect(schema.properties.by_type.type).to.equal('object');
+        expect(schema.properties.by_type.required).to.deep.equal(statuses);
+
+        for (const status of statuses) {
+            expect(schema.properties.counts.properties[status].type).to.equal('integer');
+            expect(schema.properties.counts.properties[status].minimum).to.equal(0);
+            const split = schema.properties.by_type.properties[status];
+            expect(split.type).to.equal('object');
+            expect(split.required).to.deep.equal(['VeteranApp', 'GuardianApp']);
+            expect(split.properties.VeteranApp.type).to.equal('integer');
+            expect(split.properties.VeteranApp.minimum).to.equal(0);
+            expect(split.properties.GuardianApp.type).to.equal('integer');
+            expect(split.properties.GuardianApp.minimum).to.equal(0);
+        }
+    });
 });

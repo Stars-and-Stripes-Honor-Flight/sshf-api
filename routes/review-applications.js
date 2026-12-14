@@ -4,15 +4,19 @@ import { REVIEW_APPLICATION_STATUSES } from '../models/review_application.js';
 import { VeteranApplication } from '../models/veteran_application.js';
 import { GuardianApplication } from '../models/guardian_application.js';
 import { ReviewApplicationSummary } from '../models/review_application_summary.js';
+import { ReviewListRequest } from '../models/review_list_request.js';
+import { pageFromArray, splitLimitPlusOne, prefixRange } from '../models/paged_response.js';
 import {
     lastNameMatchKeyFromReviewDoc,
     phoneMatchKeysFromReviewDoc,
     rankPossibleMatches
 } from '../models/possible_match_score.js';
 
-const DEFAULT_LIST_LIMIT = 25;
-const MAX_LIST_LIMIT = 500;
 const REVIEW_VIEW_PATH = '_design/hf-app-review/_view/new_apps';
+const REVIEW_VIEW_APPS_BY_STATUS_TYPE = '_design/hf-app-review/_view/apps_by_status_type';
+const REVIEW_VIEW_APPS_BY_STATUS_LAST_NAME = '_design/hf-app-review/_view/apps_by_status_last_name';
+const VIEW_SAFETY_LIMIT = 10000;
+const COUNTS_ERROR = 'Failed to count applications';
 
 const APPLICATION_TYPE_ERROR = 'Application type must be VeteranApp or GuardianApp';
 const NOT_FOUND_ERROR = 'Application not found';
@@ -122,12 +126,57 @@ export async function saveReviewDocument(req, docId, couchDoc) {
     return response.json();
 }
 
-function parseLimit(rawLimit) {
-    const parsed = parseInt(rawLimit, 10);
-    if (Number.isNaN(parsed)) {
-        return DEFAULT_LIST_LIMIT;
+function reviewViewQuery(pairs) {
+    return pairs
+        .filter(([, value]) => value !== null && value !== undefined)
+        .map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`)
+        .join('&');
+}
+
+function reviewViewUrl(viewPath, pairs) {
+    const query = reviewViewQuery(pairs);
+    return `${reviewDbBase()}/${viewPath}${query ? `?${query}` : ''}`;
+}
+
+async function queryReviewView(req, url) {
+    const response = await reviewDbFetch(req, url);
+    if (!response.ok) {
+        throw new Error(await readErrorReason(response, 'Failed to list applications'));
     }
-    return Math.min(Math.max(parsed, 1), MAX_LIST_LIMIT);
+    return response.json();
+}
+
+function rowsToSummaries(rows) {
+    return rows.map((row) => new ReviewApplicationSummary(row).toJSON());
+}
+
+function totalFromGroupedCount(data) {
+    const rows = data?.rows;
+    if (!Array.isArray(rows) || rows.length === 0) {
+        return 0;
+    }
+    return rows[0].value ?? 0;
+}
+
+function sortLastNameRows(rows) {
+    return rows.slice().sort((left, right) => {
+        const leftDate = left.value?.appdate ?? '';
+        const rightDate = right.value?.appdate ?? '';
+        if (leftDate === rightDate) {
+            if (left.id === right.id) {
+                return 0;
+            }
+            return left.id < right.id ? -1 : 1;
+        }
+        return leftDate < rightDate ? 1 : -1;
+    });
+}
+
+function filterLastNameRows(rows, type) {
+    if (!type) {
+        return rows;
+    }
+    return rows.filter((row) => row.value?.type === type);
 }
 
 /**
@@ -216,8 +265,15 @@ export async function createReviewApplication(req, res) {
  *   get:
  *     summary: List applications awaiting review
  *     description: >
- *       Returns applications with the given status, newest first, using the
- *       legacy hf-app-review/new_apps view in the review database.
+ *       Returns applications in the given review status, newest first by default.
+ *       Without type or lastname filters, rows come from hf-app-review/new_apps
+ *       with CouchDB skip/limit paging (the view reads one row beyond the page
+ *       size to detect has_more). With type set and no last-name filter, rows
+ *       come from apps_by_status_type. With a non-empty lastname prefix
+ *       (apostrophes, periods, and spaces ignored; hyphens significant), rows
+ *       come from apps_by_status_last_name, optional type is applied in the API,
+ *       then results are sorted newest first and paged in memory. total_rows is
+ *       the exact match count before paging, not CouchDB total_rows.
  *     tags: [Review Applications]
  *     security:
  *       - GoogleAuth: []
@@ -238,6 +294,27 @@ export async function createReviewApplication(req, res) {
  *           maximum: 500
  *           default: 25
  *         description: Maximum number of rows to return (clamped to 1-500)
+ *       - in: query
+ *         name: offset
+ *         schema:
+ *           type: integer
+ *           minimum: 0
+ *           maximum: 10000
+ *           default: 0
+ *         description: Zero-based offset into the matching list (clamped to 0-10000)
+ *       - in: query
+ *         name: type
+ *         schema:
+ *           type: string
+ *           enum: [VeteranApp, GuardianApp]
+ *         description: Optional application type filter
+ *       - in: query
+ *         name: lastname
+ *         schema:
+ *           type: string
+ *         description: >
+ *           Optional last-name prefix filter (case- and punctuation-insensitive;
+ *           apostrophes, periods, and spaces are ignored; hyphens are significant)
  *     responses:
  *       200:
  *         description: Matching applications
@@ -246,7 +323,7 @@ export async function createReviewApplication(req, res) {
  *             schema:
  *               $ref: '#/components/schemas/ReviewApplicationList'
  *       400:
- *         description: Invalid application status
+ *         description: Invalid application status or type
  *         content:
  *           application/json:
  *             schema:
@@ -265,35 +342,166 @@ export async function createReviewApplication(req, res) {
  */
 export async function listReviewApplications(req, res) {
     try {
-        const status = req.query?.status ?? 'New';
-        if (!REVIEW_APPLICATION_STATUSES.includes(status)) {
-            return res.status(400).json({ error: INVALID_STATUS_ERROR });
+        const request = new ReviewListRequest(req.query ?? {});
+        const validation = request.validate();
+        if (!validation.valid) {
+            return res.status(400).json({ error: validation.error });
         }
-        const limit = parseLimit(req.query?.limit);
+        const plan = request.plan();
+        const couchLimit = plan.limit + 1;
 
-        const queryParams = [
-            `startkey=${encodeURIComponent(JSON.stringify([status, '9']))}`,
-            `endkey=${encodeURIComponent(JSON.stringify([status, '0']))}`,
-            'descending=true',
-            `limit=${limit}`
-        ].join('&');
-        const url = `${reviewDbBase()}/${REVIEW_VIEW_PATH}?${queryParams}`;
-
-        const response = await reviewDbFetch(req, url);
-        if (!response.ok) {
-            throw new Error(await readErrorReason(response, 'Failed to list applications'));
+        if (plan.path === 'lastname') {
+            const range = prefixRange(plan.lastnameKey);
+            const url = reviewViewUrl(REVIEW_VIEW_APPS_BY_STATUS_LAST_NAME, [
+                ['startkey', JSON.stringify([plan.status, range.startkey])],
+                ['endkey', JSON.stringify([plan.status, range.endkey])],
+                ['limit', VIEW_SAFETY_LIMIT]
+            ]);
+            const data = await queryReviewView(req, url);
+            const viewRows = Array.isArray(data.rows) ? data.rows : [];
+            if (viewRows.length >= VIEW_SAFETY_LIMIT) {
+                console.warn(
+                    `GET /review/applications read ${VIEW_SAFETY_LIMIT} rows from apps_by_status_last_name; results may be truncated`
+                );
+            }
+            const filtered = sortLastNameRows(filterLastNameRows(viewRows, plan.type));
+            const paged = pageFromArray(filtered, plan.offset, plan.limit);
+            return res.status(200).json({
+                rows: rowsToSummaries(paged.rows),
+                total_rows: paged.total_rows,
+                offset: paged.offset,
+                has_more: paged.has_more
+            });
         }
 
-        const data = await response.json();
-        const rows = (data.rows || []).map((row) => new ReviewApplicationSummary(row).toJSON());
+        if (plan.path === 'status-type') {
+            const pagePairs = [
+                ['reduce', 'false'],
+                ['descending', 'true'],
+                ['startkey', JSON.stringify([plan.status, plan.type, '9'])],
+                ['endkey', JSON.stringify([plan.status, plan.type, '0'])],
+                ['limit', couchLimit]
+            ];
+            if (plan.offset > 0) {
+                pagePairs.push(['skip', plan.offset]);
+            }
+            const countUrl = reviewViewUrl(REVIEW_VIEW_APPS_BY_STATUS_TYPE, [
+                ['reduce', 'true'],
+                ['group_level', '2'],
+                ['startkey', JSON.stringify([plan.status, plan.type])],
+                ['endkey', JSON.stringify([plan.status, plan.type, {}])]
+            ]);
+            const pageData = await queryReviewView(req, reviewViewUrl(REVIEW_VIEW_APPS_BY_STATUS_TYPE, pagePairs));
+            const countData = await queryReviewView(req, countUrl);
+            const split = splitLimitPlusOne(pageData.rows || [], plan.limit);
+            return res.status(200).json({
+                rows: rowsToSummaries(split.rows),
+                total_rows: totalFromGroupedCount(countData),
+                offset: plan.offset,
+                has_more: split.has_more
+            });
+        }
 
-        res.status(200).json({
-            total_rows: data.total_rows,
-            offset: data.offset,
-            rows
+        const pagePairs = [
+            ['startkey', JSON.stringify([plan.status, '9'])],
+            ['endkey', JSON.stringify([plan.status, '0'])],
+            ['descending', 'true'],
+            ['limit', couchLimit]
+        ];
+        if (plan.offset > 0) {
+            pagePairs.push(['skip', plan.offset]);
+        }
+        const countUrl = reviewViewUrl(REVIEW_VIEW_APPS_BY_STATUS_TYPE, [
+            ['reduce', 'true'],
+            ['group_level', '1'],
+            ['startkey', JSON.stringify([plan.status])],
+            ['endkey', JSON.stringify([plan.status, {}])]
+        ]);
+        const pageUrl = reviewViewUrl(REVIEW_VIEW_PATH, pagePairs);
+        const pageData = await queryReviewView(req, pageUrl);
+        const countData = await queryReviewView(req, countUrl);
+        const split = splitLimitPlusOne(pageData.rows || [], plan.limit);
+        return res.status(200).json({
+            rows: rowsToSummaries(split.rows),
+            total_rows: totalFromGroupedCount(countData),
+            offset: plan.offset,
+            has_more: split.has_more
         });
     } catch (error) {
         handleError(res, error, 'listing review applications');
+    }
+}
+
+/**
+ * @swagger
+ * /review/applications/counts:
+ *   get:
+ *     summary: Count review applications by status and type
+ *     description: >
+ *       Returns zero-filled totals for every review status and application type
+ *       using one grouped reduce query on apps_by_status_type. Query parameters
+ *       are ignored.
+ *     tags: [Review Applications]
+ *     security:
+ *       - GoogleAuth: []
+ *     x-required-permission: applications:review
+ *     responses:
+ *       200:
+ *         description: Application counts
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ReviewApplicationCounts'
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden
+ *       500:
+ *         description: Server error
+ *       503:
+ *         description: Review database session unavailable
+ */
+export async function listReviewApplicationCounts(req, res) {
+    try {
+        const url = reviewViewUrl(REVIEW_VIEW_APPS_BY_STATUS_TYPE, [
+            ['reduce', 'true'],
+            ['group_level', '2']
+        ]);
+        const response = await reviewDbFetch(req, url);
+        if (!response.ok) {
+            throw new Error(COUNTS_ERROR);
+        }
+        const data = await response.json();
+        const counts = {};
+        const byType = {};
+        for (const status of REVIEW_APPLICATION_STATUSES) {
+            counts[status] = 0;
+            byType[status] = { VeteranApp: 0, GuardianApp: 0 };
+        }
+        for (const row of data?.rows || []) {
+            const key = row?.key;
+            if (!Array.isArray(key) || key.length !== 2) {
+                continue;
+            }
+            const [status, type] = key;
+            if (!REVIEW_APPLICATION_STATUSES.includes(status)) {
+                continue;
+            }
+            if (type !== 'VeteranApp' && type !== 'GuardianApp') {
+                continue;
+            }
+            const value = row.value ?? 0;
+            byType[status][type] = value;
+            counts[status] += value;
+        }
+        res.status(200).json({ counts, by_type: byType });
+    } catch (error) {
+        if (error instanceof DatabaseSessionError) {
+            console.error('Database session error:', error.message);
+            return res.status(503).json({ error: error.message });
+        }
+        console.error('Error counting review applications:', error);
+        return res.status(500).json({ error: COUNTS_ERROR });
     }
 }
 
