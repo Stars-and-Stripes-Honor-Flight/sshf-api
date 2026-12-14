@@ -531,6 +531,7 @@ describe('OpenAPI spec generation', () => {
         expect(operation['x-required-permission']).to.equal('records:read');
         expect(operation.security).to.deep.equal([{ GoogleAuth: [] }]);
         expect(operation.parameters || []).to.deep.equal([]);
+        expect(operation.description).to.match(/medical form/i);
         expect(operation.responses).to.include.all.keys('200', '401', '403', '500', '503');
         expect(operation.responses['200'].content['application/json'].schema.$ref)
             .to.equal('#/components/schemas/Dashboard');
@@ -559,22 +560,32 @@ describe('OpenAPI spec generation', () => {
             'assigned',
             'confirmed',
             'seated',
-            'mail_received'
+            'mail_received',
+            'medical_form'
         ]);
         expect(flight.properties.guardians.required).to.have.members([
             'assigned',
             'confirmed',
             'seated',
-            'training_complete'
+            'training_complete',
+            'medical_form'
         ]);
         expect(flight.properties.crew.required).to.have.members([
             'assigned',
             'confirmed',
             'seated',
-            'training_complete'
+            'training_complete',
+            'medical_form'
         ]);
+        for (const bucket of ['veterans', 'guardians', 'crew']) {
+            expect(flight.properties[bucket].properties.medical_form).to.deep.equal({
+                type: 'integer',
+                minimum: 0
+            });
+        }
         expect(flight.properties.veterans.properties).to.not.have.property('training_complete');
         expect(flight.properties.guardians.properties).to.not.have.property('mail_received');
+        expect(flight.properties.crew.properties).to.not.have.property('mail_received');
     });
 
     it('documents structured search under 2.1.0 with records:read and the three schemas', () => {

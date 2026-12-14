@@ -62,11 +62,11 @@ function isGuardianCrew(doc) {
 }
 
 function emptyVeteranStats() {
-    return { assigned: 0, confirmed: 0, seated: 0, mail_received: 0 };
+    return { assigned: 0, confirmed: 0, seated: 0, mail_received: 0, medical_form: 0 };
 }
 
 function emptyGuardianStats() {
-    return { assigned: 0, confirmed: 0, seated: 0, training_complete: 0 };
+    return { assigned: 0, confirmed: 0, seated: 0, training_complete: 0, medical_form: 0 };
 }
 
 /**
@@ -105,6 +105,9 @@ export function summarizeFlight(flightDoc, rows) {
             if (doc.mail_call?.received === true) {
                 veterans.mail_received += 1;
             }
+            if (doc.medical?.form === true) {
+                veterans.medical_form += 1;
+            }
         } else if (doc.type === 'Guardian') {
             const bucket = isGuardianCrew(doc) ? crew : guardians;
             bucket.assigned += 1;
@@ -116,6 +119,9 @@ export function summarizeFlight(flightDoc, rows) {
             }
             if (flight.training_complete === true) {
                 bucket.training_complete += 1;
+            }
+            if (doc.medical?.form === true) {
+                bucket.medical_form += 1;
             }
         }
     }
