@@ -101,18 +101,22 @@ describe('Recent Activity Route Handler', () => {
 
                 expect(res.json.calledOnce).to.be.true;
                 const response = res.json.firstCall.args[0];
-                expect(response).to.be.an('array');
-                expect(response).to.have.length(2);
-                expect(response[0].id).to.equal('0ccf1cdbac2279ae3e2de3791209c357');
-                expect(response[0].type).to.equal('Guardian');
-                expect(response[0].name).to.equal('Catherine Manaspas');
-                expect(response[0].city).to.equal('Chippewa Falls, WI');
-                expect(response[0].appdate).to.equal('2025-11-18');
-                expect(response[0].recdate).to.equal('2025-12-29T01:04:40Z');
-                expect(response[0].recby).to.equal('Steve Schmechel');
-                expect(response[0].change).to.equal('changed flight from: None to: SSHF-Test01');
-                expect(response[1].id).to.equal('0ccf1cdbac2279ae3e2de3791209b87a');
-                expect(response[1].type).to.equal('Veteran');
+                expect(response).to.be.an('object');
+                expect(response.rows).to.be.an('array');
+                expect(response.rows).to.have.length(2);
+                expect(response.total_rows).to.equal(2);
+                expect(response.offset).to.equal(0);
+                expect(response.has_more).to.equal(false);
+                expect(response.rows[0].id).to.equal('0ccf1cdbac2279ae3e2de3791209c357');
+                expect(response.rows[0].type).to.equal('Guardian');
+                expect(response.rows[0].name).to.equal('Catherine Manaspas');
+                expect(response.rows[0].city).to.equal('Chippewa Falls, WI');
+                expect(response.rows[0].appdate).to.equal('2025-11-18');
+                expect(response.rows[0].recdate).to.equal('2025-12-29T01:04:40Z');
+                expect(response.rows[0].recby).to.equal('Steve Schmechel');
+                expect(response.rows[0].change).to.equal('changed flight from: None to: SSHF-Test01');
+                expect(response.rows[1].id).to.equal('0ccf1cdbac2279ae3e2de3791209b87a');
+                expect(response.rows[1].type).to.equal('Veteran');
             });
 
             it('should call correct view URL for modified type', async () => {
@@ -312,7 +316,7 @@ describe('Recent Activity Route Handler', () => {
         });
 
         describe('empty results', () => {
-            it('should return empty array when no activity entries exist', async () => {
+            it('should return an empty envelope when no activity entries exist', async () => {
                 global.fetch.resolves({
                     ok: true,
                     json: async () => ({ total_rows: 0, offset: 0, rows: [] })
@@ -322,8 +326,12 @@ describe('Recent Activity Route Handler', () => {
 
                 expect(res.json.calledOnce).to.be.true;
                 const response = res.json.firstCall.args[0];
-                expect(response).to.be.an('array');
-                expect(response).to.have.length(0);
+                expect(response).to.deep.equal({
+                    rows: [],
+                    total_rows: 0,
+                    offset: 0,
+                    has_more: false
+                });
             });
         });
     });
