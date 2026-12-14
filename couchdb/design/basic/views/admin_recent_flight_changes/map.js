@@ -15,7 +15,8 @@ function(doc) {
          "appdate": doc.app_date,
          "recdate": hst.id,
          "recby":   usr,
-         "change":  change
+         "change":  change,
+         "last":    doc.name.last
        });
   }
 }

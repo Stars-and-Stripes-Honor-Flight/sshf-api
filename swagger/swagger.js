@@ -128,6 +128,7 @@ const definition = {
       'UnpairedVeteranResult',
       'UnpairedVeteranResults',
       'RecentActivityEntry',
+      'RecentActivityList',
       'FlightDetailResult',
       'WaitlistVeteranGroup',
       'QueryRequest',

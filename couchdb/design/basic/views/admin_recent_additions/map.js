@@ -7,7 +7,8 @@ function(doc) {
          "appdate": doc.app_date,
          "recdate": doc.metadata.created_at,
          "recby":   doc.metadata.created_by,
-         "change":  ""
+         "change":  "",
+         "last":    doc.name.last
        });
   }
 }
