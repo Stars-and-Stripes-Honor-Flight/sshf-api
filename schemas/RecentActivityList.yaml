@@ -1,0 +1,20 @@
+type: object
+required:
+  - rows
+  - total_rows
+  - offset
+  - has_more
+properties:
+  rows:
+    type: array
+    items:
+      $ref: '#/components/schemas/RecentActivityEntry'
+  total_rows:
+    type: integer
+    description: Exact number of activity rows after filters, before paging
+  offset:
+    type: integer
+    description: Zero-based offset echoed from the caller request after clamping
+  has_more:
+    type: boolean
+    description: True when another page of matching activity exists after this one

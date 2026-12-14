@@ -365,8 +365,8 @@ describe('unbounded view page parameters', () => {
 
                 expect(result.status).to.equal(200);
                 assertDatabasePageBounded(calls, VIEW_PAGE_MAX);
-                expect(result.body).to.be.an('array');
-                expect(result.body.length).to.be.at.most(VIEW_PAGE_MAX);
+                expect(result.body.rows).to.be.an('array');
+                expect(result.body.rows.length).to.be.at.most(VIEW_PAGE_MAX);
             });
         }
     });

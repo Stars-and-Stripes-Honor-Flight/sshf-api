@@ -205,10 +205,12 @@ describe('GET /recent-activity paging and filters', () => {
             return jsonResponse(payload);
         });
         await getRecentActivity(req, res);
+        const lastStatusCall = res.status.callCount > 0 ? res.status.lastCall : null;
+        const lastJsonCall = res.json.callCount > 0 ? res.json.lastCall : null;
         return {
             seen,
-            status: res.status.called ? res.status.firstCall.args[0] : (res.json.called ? 200 : undefined),
-            body: res.json.called ? res.json.firstCall.args[0] : undefined
+            status: lastStatusCall ? lastStatusCall.args[0] : (lastJsonCall ? 200 : undefined),
+            body: lastJsonCall ? lastJsonCall.args[0] : undefined
         };
     }
 
