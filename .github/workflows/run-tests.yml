@@ -35,34 +35,12 @@ jobs:
       env:
         NODE_ENV: test
 
-  # Temporary: prove which throwaway .env shapes fail on Windows. Remove after the log is captured.
+  # Temporary: prove DB_URL=http://localhost:5984 fails on Windows with the broad stub. Remove after the log is captured.
   windows-dotenv-repro:
-    name: repro ${{ matrix.name }}
+    name: repro localhost dotenv
     runs-on: windows-latest
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: lf-localhost
-            newline: lf
-            db_url: http://localhost:5984
-          - name: lf-loopback
-            newline: lf
-            db_url: http://127.0.0.1:5984
-          - name: lf-remote
-            newline: lf
-            db_url: https://couch.example.test
-          - name: crlf-localhost
-            newline: crlf
-            db_url: http://localhost:5984
-          - name: crlf-loopback
-            newline: crlf
-            db_url: http://127.0.0.1:5984
-          - name: crlf-remote
-            newline: crlf
-            db_url: https://couch.example.test
     steps:
     - uses: actions/checkout@v4
 
@@ -75,18 +53,14 @@ jobs:
     - name: Install dependencies
       run: npm ci
 
-    - name: Write throwaway .env and show how dotenv parses it
+    - name: Write throwaway localhost .env
       shell: bash
-      env:
-        REPRO_NEWLINE: ${{ matrix.newline }}
-        REPRO_DB_URL: ${{ matrix.db_url }}
       run: |
         node --input-type=module <<'EOF'
         import fs from 'node:fs';
         import dotenv from 'dotenv';
-        const nl = process.env.REPRO_NEWLINE === 'crlf' ? '\r\n' : '\n';
         const body = [
-          `DB_URL=${process.env.REPRO_DB_URL}`,
+          'DB_URL=http://localhost:5984',
           'DB_NAME=hf_dev',
           'DB_USER=devuser',
           'DB_PASS=devpass-not-real',
@@ -94,14 +68,11 @@ jobs:
           'API_URL=http://localhost:8080',
           'GOOGLE_CLIENT_ID=test-client.apps.googleusercontent.com',
           'ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000'
-        ].join(nl) + nl;
+        ].join('\n') + '\n';
         fs.writeFileSync('.env', body);
         const parsed = dotenv.parse(fs.readFileSync('.env'));
-        const url = parsed.DB_URL;
-        console.log('VARIANT', process.env.REPRO_NEWLINE, process.env.REPRO_DB_URL);
-        console.log('PARSED_DB_URL', JSON.stringify(url));
-        console.log('PARSED_DB_URL_CODES', [...url].map((char) => char.charCodeAt(0)).join(','));
-        console.log('PARSED_DB_NAME', JSON.stringify(parsed.DB_NAME));
+        console.log('PARSED_DB_URL', JSON.stringify(parsed.DB_URL));
+        console.log('PARSED_DB_URL_CODES', [...parsed.DB_URL].map((char) => char.charCodeAt(0)).join(','));
         EOF
 
     - name: Restore the broad loopback fetch stub so the original failure can surface
@@ -113,10 +84,8 @@ jobs:
           'test/veteran-group-nonstring.test.js',
           'test/flight-assignment-inherited-group.test.js'
         ];
-        const current = `        if (serverOrigin && (href === serverOrigin || href.startsWith(\`\${serverOrigin}/\`))) {
-            return nativeFetch(url, options);
-        }`;
-        const previous = `        if (href.startsWith('http://127.0.0.1:') || href.startsWith('http://localhost:')) {
+        const current = "if (serverOrigin && (href === serverOrigin || href.startsWith(`${serverOrigin}/`)))";
+        const previous = `if (href.startsWith('http://127.0.0.1:') || href.startsWith('http://localhost:')) {
             try {
                 return await nativeFetch(url, options);
             } catch (error) {
@@ -125,9 +94,10 @@ jobs:
                 console.error('STUB_PASSTHROUGH_THROW', JSON.stringify(href), error.message, detail);
                 throw error;
             }
-        }`;
+        }
+        if (false)`;
         for (const file of files) {
-          const source = fs.readFileSync(file, 'utf8');
+          const source = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
           if (!source.includes(current)) {
             throw new Error(`passthrough block not found in ${file}`);
           }
