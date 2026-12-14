@@ -158,18 +158,18 @@ describe('ReviewListRequest', () => {
             ['abc', 'abc', 25],
             ['null', null, 25],
             ['true', true, 25],
-            ['partial 10abc', '10abc', 10],
-            ['zero', 0, 1],
-            ['negative', -3, 1],
-            ['string zero', '0', 1],
+            ['partial 10abc', '10abc', 25],
+            ['zero', 0, 25],
+            ['negative', -3, 25],
+            ['string zero', '0', 25],
             ['one', 1, 1],
-            ['500', 500, 500],
-            ['501', 501, 500],
-            ['9999', '9999', 500],
+            ['500', 500, 100],
+            ['501', 501, 100],
+            ['9999', '9999', 100],
             ['padded 40', ' 40', 40],
             ['float 25.9', 25.9, 25],
             ['string float 25.9', '25.9', 25],
-            ['one-element array', ['40'], 40]
+            ['one-element array', ['40'], 25]
         ];
 
         for (const [label, input, expected] of cases) {

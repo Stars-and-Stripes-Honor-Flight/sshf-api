@@ -7,7 +7,7 @@
  *
  * Pinned model contract (test/recent_activity_paging_contract.js):
  * - type, offset, and limit stay on the shared parsers. Default limit is
- *   20. Limit clamps to 1-101. Offset clamps to 0-10000. Existing
+ *   20. Limit clamps to 1-100. Offset clamps to 0-10000. Existing
  *   test/recent_activity_request.test.js still owns the unfiltered cases,
  *   including toJSON()'s four fields.
  * - lastname is kept as given. lastnameKey is normalizeLastName
@@ -112,7 +112,7 @@ describe('RecentActivityRequest filters', () => {
             });
         });
 
-        it('keeps the shared 1-101 limit and 0-10000 offset when a filter is set', () => {
+        it('keeps the shared 1-100 limit and 0-10000 offset when a filter is set', () => {
             const activity = request({
                 type: 'flight',
                 limit: '102',
@@ -120,11 +120,11 @@ describe('RecentActivityRequest filters', () => {
                 lastname: 'sam'
             });
 
-            expect(activity.limit).to.equal(101);
+            expect(activity.limit).to.equal(100);
             expect(activity.limit).to.equal(parsePageLimit('102', ACTIVITY_DEFAULT_LIMIT));
             expect(activity.offset).to.equal(10000);
             expect(activity.offset).to.equal(parsePageOffset('10001'));
-            expect(activity.plan().limit).to.equal(101);
+            expect(activity.plan().limit).to.equal(100);
             expect(activity.plan().offset).to.equal(10000);
             expect(activity.plan().path).to.equal('B');
             expect(activity.plan().view).to.equal(ACTIVITY_VIEWS.flight);

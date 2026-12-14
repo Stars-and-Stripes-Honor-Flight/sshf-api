@@ -3,7 +3,7 @@ import express from 'express';
 import { app } from '../index.js';
 import { QueryRequest } from '../models/query_request.js';
 import { MAX_PAGE_LIMIT, MAX_PAGE_OFFSET } from '../models/page_limit.js';
-import { SearchRequest } from '../models/search_request.js';
+import { PHONE_FETCH_LIMIT, SearchRequest } from '../models/search_request.js';
 import { RecentActivityRequest } from '../models/recent_activity_request.js';
 import { UnpairedVeteranRequest } from '../models/unpaired_veteran_request.js';
 import { WaitlistRequest } from '../models/waitlist_request.js';
@@ -529,7 +529,7 @@ describe('caller-controlled CouchDB page size', () => {
                 expect(calls[0].url).to.include('/_design/basic/_view/all_by_scope_and_phone?');
                 expect(params.get('startkey')).to.equal(JSON.stringify(['all', '', 'Veteran', 'prefix', '3125551212']));
                 expect(params.get('endkey')).to.equal(JSON.stringify(['all', '', 'Veteran', 'prefix', '3125551212\ufff0']));
-                expect(params.get('limit')).to.equal(String(SearchRequest.PHONE_PREFILTER_FETCH_LIMIT));
+                expect(params.get('limit')).to.equal(String(PHONE_FETCH_LIMIT));
                 expect(query.limit).to.equal(OVERSIZED_LIMIT);
                 expect(res.body.rows).to.have.lengthOf(0);
             });
@@ -645,12 +645,12 @@ describe('caller-controlled CouchDB page size', () => {
             expect(result.body.offset).to.equal(MAX_PAGE_OFFSET);
         });
 
-        it('forwards limit 101 unchanged to CouchDB', async () => {
+        it('clamps limit 101 to 100', async () => {
             const result = await runWaitlistHandler('type=veterans&limit=101', ROWS_ABOVE_MAX);
 
             expect(result.query.limit).to.equal('101');
             expect(result.params.get('limit')).to.equal(String(WAITLIST_VIEW_LIMIT));
-            expect(result.body.rows.length).to.equal(101);
+            expect(result.body.rows.length).to.equal(100);
         });
 
         it(`clamps limit ${VIEW_PAGE_MAX + 1} to ${VIEW_PAGE_MAX}`, async () => {

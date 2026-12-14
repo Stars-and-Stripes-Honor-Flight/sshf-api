@@ -442,7 +442,7 @@ describe('Review Applications Route Handlers', () => {
             expect(res.status.calledWith(200)).to.be.true;
         });
 
-        it('should cap limit 9999 to 500', async () => {
+        it('should cap limit 9999 to 100', async () => {
             req.query = { limit: '9999' };
 
             global.fetch.callsFake(async (url) => {
@@ -453,7 +453,8 @@ describe('Review Applications Route Handlers', () => {
                         json: async () => ({ rows: [] })
                     };
                 }
-                expect(url).to.include('limit=501');
+                const query = url.includes('?') ? url.slice(url.indexOf('?') + 1) : '';
+                expect(new URLSearchParams(query).get('limit')).to.equal('101');
                 return {
                     ok: true,
                     status: 200,
@@ -466,7 +467,7 @@ describe('Review Applications Route Handlers', () => {
             expect(res.status.calledWith(200)).to.be.true;
         });
 
-        it('should treat limit 0 as 1', async () => {
+        it('should treat limit 0 as the default page size 25', async () => {
             req.query = { limit: '0' };
 
             global.fetch.callsFake(async (url) => {
@@ -477,7 +478,8 @@ describe('Review Applications Route Handlers', () => {
                         json: async () => ({ rows: [] })
                     };
                 }
-                expect(url).to.include('limit=2');
+                const query = url.includes('?') ? url.slice(url.indexOf('?') + 1) : '';
+                expect(new URLSearchParams(query).get('limit')).to.equal('26');
                 return {
                     ok: true,
                     status: 200,

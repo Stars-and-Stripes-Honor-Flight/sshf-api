@@ -305,7 +305,7 @@ describe('Waitlist Route Handler', () => {
                 expect(res.json.firstCall.args[0].offset).to.equal(10000);
             });
 
-            it('should forward limit 101 unchanged', async () => {
+            it('should return a rows array when the caller sends limit 101', async () => {
                 req.query.limit = 101;
                 installWaitlistFetch([], {});
 
@@ -314,7 +314,7 @@ describe('Waitlist Route Handler', () => {
                 expect(res.json.firstCall.args[0].rows).to.be.an('array');
             });
 
-            it('should clamp limit 102 to limit=101', async () => {
+            it('should read the view at the safety limit when the caller sends limit 102', async () => {
                 req.query.limit = 102;
                 installWaitlistFetch([], {});
 

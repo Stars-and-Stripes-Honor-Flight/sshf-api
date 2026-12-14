@@ -54,7 +54,7 @@ describe('GET /recent-activity OpenAPI paging', () => {
 
         const limit = param(operation, 'limit');
         expect(limit.schema.minimum).to.equal(1);
-        expect(limit.schema.maximum).to.equal(101);
+        expect(limit.schema.maximum).to.equal(100);
         expect(limit.schema.default).to.equal(20);
 
         const offset = param(operation, 'offset');

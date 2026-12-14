@@ -9,7 +9,7 @@
  *
  * total_rows and has_more describe the filtered view rows. A missing
  * _all_docs doc is omitted from rows and still counts in total_rows.
- * Caller limit stays capped at MAX_PAGE_LIMIT (101). The view safety limit
+ * Caller limit stays capped at MAX_PAGE_LIMIT (100). The view safety limit
  * is 10000; a full 10000-row read logs a warning.
  *
  * group is an exact, case-sensitive match. vet_type is exact except WWII,
@@ -648,10 +648,10 @@ describe('GET /waitlist paged envelope', () => {
             expect(JSON.parse(allDocsCall().args[1].body).keys).to.have.length(20);
         });
 
-        it('keeps the response page capped at 101 when the caller asks for more', async () => {
+        it('keeps the response page capped at 100 when the caller asks for more', async () => {
             const fixtures = manyVeterans(150);
             const body = await queryWaitlist('veterans', fixtures, { limit: 102 });
-            const indexes = fixtures.slice(0, 101).map((_, index) => index);
+            const indexes = fixtures.slice(0, 100).map((_, index) => index);
 
             expectEnvelope(body, rowsFor('veterans', fixtures, indexes), {
                 total_rows: 150,
@@ -659,7 +659,7 @@ describe('GET /waitlist paged envelope', () => {
                 has_more: true
             });
             assertFullViewRead('waitlist_veterans');
-            expect(JSON.parse(allDocsCall().args[1].body).keys).to.have.length(101);
+            expect(JSON.parse(allDocsCall().args[1].body).keys).to.have.length(100);
             expect(warn.called).to.equal(false);
         });
     });

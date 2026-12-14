@@ -36,9 +36,11 @@
  *   test/search_paging_contract.js.
  * - toJSON adds offset and type (null when unset). viewName is the name
  *   view for a name search and all_by_scope_and_phone for a phone search.
- *   getViewName() returns that same view. toQueryParams() describes the
- *   name list read only (limit+1, true prefix, reduce=false, skip when
- *   offset > 0).
+ *   plan().listView is that name view. plan().view is the phone view.
+ *   The route builds the name-list query from plan() (couchLimit is the
+ *   page size plus one, true prefix, listReduce false, skip when offset
+ *   is greater than 0). SearchRequest does not expose getViewName or
+ *   toQueryParams.
  */
 import { expect } from 'chai';
 import { SearchRequest } from '../models/search_request.js';
@@ -69,7 +71,7 @@ describe('SearchRequest paging and phone plan', () => {
             expect(search.lastnameKey).to.equal('');
             expect(search.digitsOnlyPhone).to.equal('');
             expect(search.plan()).to.deep.equal(plan);
-            expect(search.getViewName()).to.equal(plan.listView);
+            expect(search.plan().listView).to.equal(plan.listView);
         });
     });
 
@@ -258,11 +260,12 @@ describe('SearchRequest paging and phone plan', () => {
 
                 expect(search.flight).to.equal(plan.flight);
                 expect(search.plan()).to.deep.equal(plan);
-                expect(search.getViewName()).to.equal(plan.listView);
+                expect(search.plan().path).to.equal('name');
+                expect(search.plan().listView).to.equal(plan.listView);
             });
         }
 
-        it('describes the name list read from toQueryParams', () => {
+        it('plans the name list fields the route sends for a typed page', () => {
             const data = {
                 status: 'All',
                 flight: 'All',
@@ -273,28 +276,26 @@ describe('SearchRequest paging and phone plan', () => {
             };
             const search = request(data);
             const plan = search.plan();
-            const params = new URLSearchParams(search.toQueryParams());
 
             expect(plan.path).to.equal('name');
-            expect(params.get('limit')).to.equal(String(plan.couchLimit));
-            expect(JSON.parse(params.get('startkey'))).to.deep.equal(plan.listStart);
-            expect(JSON.parse(params.get('endkey'))).to.deep.equal(plan.listEnd);
-            expect(params.get('skip')).to.equal(String(plan.offset));
-            expect(params.get('reduce')).to.equal('false');
-            expect(params.get('group_level')).to.equal(null);
-            expect(params.get('key')).to.equal(null);
+            expect(plan.listView).to.equal('all_by_type_and_name');
+            expect(plan.limit).to.equal(40);
+            expect(plan.couchLimit).to.equal(41);
+            expect(plan.offset).to.equal(15);
+            expect(plan.listReduce).to.equal(false);
+            expect(plan.listStart).to.deep.equal(['Veteran', 'smith']);
+            expect(plan.listEnd).to.deep.equal(['Veteran', 'smith\ufff0']);
+            expect(plan.countGroupLevel).to.equal(1);
         });
 
-        it('omits skip and sets reduce false on an untyped first page', () => {
+        it('plans offset 0 and listReduce false on an untyped first page', () => {
             const search = request({ status: 'Active', lastname: 'Sample', offset: 0 });
-            const params = new URLSearchParams(search.toQueryParams());
             const plan = search.plan();
 
-            expect(params.get('skip')).to.equal(null);
-            expect(params.get('reduce')).to.equal('false');
-            expect(JSON.parse(params.get('endkey'))).to.deep.equal(plan.listEnd);
-            expect(plan.listView).to.equal('all_by_status_type_and_name');
+            expect(plan.offset).to.equal(0);
+            expect(plan.listReduce).to.equal(false);
             expect(plan.listEnd).to.deep.equal(['Active', '*', 'sample\ufff0']);
+            expect(plan.listView).to.equal('all_by_status_type_and_name');
             expect(plan.counts).to.have.lengthOf(1);
             expect(plan.counts[0].type).to.equal('*');
         });
@@ -322,7 +323,8 @@ describe('SearchRequest paging and phone plan', () => {
 
                 expect(search.digitsOnlyPhone).to.equal(digits);
                 expect(search.plan()).to.deep.equal(phonePlan(data));
-                expect(search.getViewName()).to.equal(PHONE_VIEW);
+                expect(search.plan().path).to.equal('phone');
+                expect(search.plan().view).to.equal(PHONE_VIEW);
             });
         }
 
