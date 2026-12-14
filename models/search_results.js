@@ -4,6 +4,7 @@ export class SearchResults {
     constructor(data) {
         this.totalRows = data.total_rows;
         this.offset = data.offset;
+        this.hasMore = data.has_more ?? false;
         this.rows = data.rows.map(row => ({
             id: row.id,
             key: row.key,
@@ -14,6 +15,7 @@ export class SearchResults {
     // Getter methods
     getTotalRows() { return this.totalRows; }
     getOffset() { return this.offset; }
+    getHasMore() { return this.hasMore; }
     getRows() { return this.rows; }
 
     // Get array of just the SearchResult objects
@@ -26,6 +28,7 @@ export class SearchResults {
         return {
             total_rows: this.totalRows,
             offset: this.offset,
+            has_more: this.hasMore,
             rows: this.rows.map(row => ({
                 id: row.id,
                 key: row.key,

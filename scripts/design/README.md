@@ -6,6 +6,8 @@ The `match_by_last_name` and `match_by_phone` views (on both `basic` and `hf-app
 
 For review application list paging and `GET /review/applications/counts`, deploy `--design hf-app-review` when `apps_by_status_type` and `apps_by_status_last_name` change. That updates the entire `_design/hf-app-review` document and rebuilds all hf-app-review view indexes; schedule off-hours when possible, wait for indexes to finish, then deploy the API.
 
+For `GET /search` paging and phone search, deploy `--design basic` when `all_by_type_and_name`, `all_by_status_type_and_name`, `all_by_flight_type_and_name`, or `all_by_scope_and_phone` change. That updates the entire `_design/basic` document and rebuilds all basic view indexes; schedule off-hours when possible, wait for indexes to finish, then deploy the API.
+
 When removing lists from a live `_design/basic`, deploy the API that formats CSVs in Node first, then run `npm run deploy-design -- --apply`. Dropping list keys from the design doc does not rebuild view indexes.
 
 Deploy with:

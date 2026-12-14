@@ -9,6 +9,12 @@ export class SearchResult {
         this.status = data.status;
         this.pairing = data.pairing;
         this.pairingId = data.pairingId;
+        if (data.matched_phone !== undefined) {
+            this.matched_phone = data.matched_phone;
+        }
+        if (data.matched_phone_type !== undefined) {
+            this.matched_phone_type = data.matched_phone_type;
+        }
     }
 
     // Getter methods
@@ -24,7 +30,7 @@ export class SearchResult {
 
     // Convert to JSON object
     toJSON() {
-        return {
+        const json = {
             type: this.type,
             name: this.name,
             phone: this.phone,
@@ -35,5 +41,12 @@ export class SearchResult {
             pairing: this.pairing,
             pairingId: this.pairingId
         };
+        if (this.matched_phone !== undefined) {
+            json.matched_phone = this.matched_phone;
+        }
+        if (this.matched_phone_type !== undefined) {
+            json.matched_phone_type = this.matched_phone_type;
+        }
+        return json;
     }
 } 

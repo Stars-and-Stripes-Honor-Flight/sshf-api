@@ -105,6 +105,8 @@ View and list source for `_design/basic` is under `couchdb/design/basic/`. The r
 
 **GET /review/applications paging and counts (API 2.2.0+):** apply the updated `hf-app-review` design (`apps_by_status_type` with `_count` reduce and `apps_by_status_last_name`; rebuilds the whole hf-app-review index, so prefer off-hours), wait for the CouchDB indexes to finish building, then deploy the API build.
 
+**GET /search paging and phone search (API 2.2.0+):** apply the updated `basic` design (`all_by_type_and_name`, `all_by_status_type_and_name`, `all_by_flight_type_and_name`, and `all_by_scope_and_phone`; rebuilds the whole basic index of roughly 20 views, so prefer off-hours), wait for CouchDB indexes to finish building, then deploy the API build.
+
 Reviewers with `applications:review` can call **`GET /review/applications/{id}/possible-matches`** to load scored duplicate candidates from the logistics and review databases. The handler queries at most **100 rows per view key** (last name and each phone); extra documents sharing that key are not retrieved. Set `MATCH_PROMPT_THRESHOLD` to control the minimum score (default 50).
 
 ### Data parity harness (optional, live databases)

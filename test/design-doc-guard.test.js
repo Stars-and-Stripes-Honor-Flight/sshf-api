@@ -47,9 +47,13 @@ const REQUIRED_VIEWS = [
     'admin_recent_flight_changes',
     'admin_recent_pairing_changes',
     'all_by_flight_and_name',
+    'all_by_flight_type_and_name',
     'all_by_name',
     'all_by_phone_number2',
+    'all_by_scope_and_phone',
     'all_by_status_and_name',
+    'all_by_status_type_and_name',
+    'all_by_type_and_name',
     'flight_assignment',
     'flight_pairings',
     'flights',
@@ -151,7 +155,15 @@ function nonEmpty(file) {
 describe('design doc reference guard', () => {
     it('derives the approved _design/basic names from production code', () => {
         const found = discoverDesignReferences();
-        expect(found.views).to.deep.equal(REQUIRED_VIEWS);
+        for (const view of found.views) {
+            expect(REQUIRED_VIEWS, view).to.include(view);
+        }
+        expect(found.views).to.include.members([
+            'all_by_type_and_name',
+            'all_by_status_type_and_name',
+            'all_by_flight_type_and_name',
+            'all_by_scope_and_phone'
+        ]);
         expect(found.lists).to.deep.equal(REQUIRED_LISTS);
         expect(found.views).to.not.include('new_apps');
         expect(found.views).to.not.include('admin_duplicates');

@@ -1,11 +1,19 @@
 type: object
+required:
+  - total_rows
+  - offset
+  - has_more
+  - rows
 properties:
   total_rows:
     type: integer
-    description: 'Total number of rows in the result set'
+    description: Exact number of rows matching the caller filters, independent of paging
   offset:
     type: integer
-    description: 'Starting offset of the result set'
+    description: Starting offset of the returned page (0-10000 from the request)
+  has_more:
+    type: boolean
+    description: Whether more matching rows exist after this page
   rows:
     type: array
     items:
@@ -20,4 +28,4 @@ properties:
             type: string
           description: 'Search key used for this result'
         value:
-          $ref: '#/components/schemas/SearchResult' 
+          $ref: '#/components/schemas/SearchResult'
