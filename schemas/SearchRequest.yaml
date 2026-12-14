@@ -4,10 +4,18 @@ properties:
     type: integer
     default: 25
     description: 'Maximum number of results to return'
+  offset:
+    type: integer
+    default: 0
+    description: 'Number of matching rows to skip (0-10000)'
+  type:
+    type: string
+    enum: ['Veteran', 'Guardian']
+    description: 'Optional person type filter'
   lastname:
     type: string
     default: ''
-    description: 'Last name prefix to search for. Apostrophes, periods, and spaces are removed before querying so the term matches the name index. Case is unchanged. Ignored when phone_num is provided.'
+    description: 'Last name prefix that starts with this term. Apostrophes, periods, and whitespace are removed and matching is case-insensitive. Hyphens are kept. Ignored when phone_num is provided.'
   phone_num:
     type: string
     default: ''
@@ -20,4 +28,4 @@ properties:
   flight:
     type: string
     default: 'All'
-    description: 'Flight ID filter for the search' 
+    description: 'Flight ID filter for the search'

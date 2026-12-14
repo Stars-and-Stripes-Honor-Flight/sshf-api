@@ -2,7 +2,6 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import { getSearch } from '../routes/search.js';
 import { SearchRequest } from '../models/search_request.js';
-import { DatabaseSessionError } from '../utils/db.js';
 
 describe('Search Route', () => {
     let req, res, next;
@@ -28,6 +27,28 @@ describe('Search Route', () => {
         sinon.restore();
     });
 
+    function stubNameSearch(listRows, count = listRows.length) {
+        global.fetch = sinon.stub();
+        global.fetch.onCall(0).resolves({
+            ok: true,
+            json: async () => ({ rows: listRows })
+        });
+        global.fetch.onCall(1).resolves({
+            ok: true,
+            json: async () => ({ rows: [{ value: count }] })
+        });
+    }
+
+    function stubPhoneReads(rowsByRead) {
+        global.fetch = sinon.stub();
+        rowsByRead.forEach((rows, index) => {
+            global.fetch.onCall(index).resolves({
+                ok: true,
+                json: async () => ({ rows })
+            });
+        });
+    }
+
     describe('getSearch', () => {
         it('should return 400 when phone_num has fewer than 3 numeric digits', async () => {
             req.query = {
@@ -44,68 +65,51 @@ describe('Search Route', () => {
             expect(global.fetch.called).to.be.false;
         });
 
-        it('should query the name index with spaces removed from lastname', async () => {
+        it('should query the name index with a lowercased prefix', async () => {
             req.query.lastname = 'Le Roy';
-
-            global.fetch = sinon.stub().resolves({
-                ok: true,
-                json: async () => ({
-                    total_rows: 1,
-                    offset: 0,
-                    rows: [{
-                        id: '1',
-                        key: ['Active', 'LeRoy'],
-                        value: {
-                            type: 'veteran',
-                            name: 'Jean Le Roy',
-                            phone: '217-555-1234',
-                            city: 'Springfield',
-                            status: 'Active'
-                        }
-                    }]
-                })
-            });
+            stubNameSearch([{
+                id: '1',
+                key: ['Active', '*', 'leroy'],
+                value: {
+                    type: 'veteran',
+                    name: 'Jean Le Roy',
+                    phone: '217-555-1234',
+                    city: 'Springfield',
+                    status: 'Active'
+                }
+            }]);
 
             await getSearch(req, res, next);
 
             expect(res.json.calledOnce).to.be.true;
             const fetchUrl = global.fetch.firstCall.args[0];
-            expect(fetchUrl).to.include('/_design/basic/_view/all_by_status_and_name?');
-            expect(fetchUrl).to.include(`startkey=${encodeURIComponent('["Active","LeRoy"]')}`);
+            expect(fetchUrl).to.include('/_design/basic/_view/all_by_status_type_and_name?');
+            expect(fetchUrl).to.include(`startkey=${encodeURIComponent('["Active","*","leroy"]')}`);
         });
 
         it('should return search results', async () => {
-            const mockDbResult = {
-                total_rows: 1,
-                offset: 0,
-                rows: [{
-                    id: '1',
-                    key: ['Active', 'Smith'],
-                    value: {
-                        type: 'veteran',
-                        name: 'John Smith',
-                        phone: '217-555-1234',
-                        city: 'Springfield',
-                        status: 'Active'
-                    }
-                }]
-            };
-
-            // Mock the fetch function
-            global.fetch = sinon.stub().resolves({
-                ok: true,
-                json: async () => mockDbResult
-            });
+            stubNameSearch([{
+                id: '1',
+                key: ['Active', '*', 'smith'],
+                value: {
+                    type: 'veteran',
+                    name: 'John Smith',
+                    phone: '217-555-1234',
+                    city: 'Springfield',
+                    status: 'Active'
+                }
+            }]);
 
             await getSearch(req, res, next);
 
             expect(res.json.calledOnce).to.be.true;
             const response = res.json.firstCall.args[0];
             expect(response.total_rows).to.equal(1);
+            expect(response.has_more).to.equal(false);
             expect(response.rows[0].value.name).to.equal('John Smith');
         });
 
-        it('should return active phone matches beyond the CouchDB fetch window', async () => {
+        it('reads the Active status phone scope with a 10000-row cap', async () => {
             req.query = {
                 limit: 5,
                 lastname: 'Ignored',
@@ -114,83 +118,20 @@ describe('Search Route', () => {
                 phone_num: '(312) 555-1212'
             };
 
-            const mockDbResult = {
-                total_rows: 6,
-                offset: 0,
-                rows: [
-                    {
-                        id: '1',
-                        key: ['3125551212'],
-                        value: {
-                            type: 'veteran',
-                            name: 'Flown One',
-                            phone: '(312) 555-1212',
-                            status: 'Flown',
-                            flight: 'SSHF-Nov2024'
-                        }
-                    },
-                    {
-                        id: '2',
-                        key: ['3125551212'],
-                        value: {
-                            type: 'veteran',
-                            name: 'Flown Two',
-                            phone: '(312) 555-1212',
-                            status: 'Flown',
-                            flight: 'SSHF-Nov2024'
-                        }
-                    },
-                    {
-                        id: '3',
-                        key: ['3125551212'],
-                        value: {
-                            type: 'veteran',
-                            name: 'Flown Three',
-                            phone: '(312) 555-1212',
-                            status: 'Flown',
-                            flight: 'SSHF-Nov2024'
-                        }
-                    },
-                    {
-                        id: '4',
-                        key: ['3125551212'],
-                        value: {
-                            type: 'veteran',
-                            name: 'Flown Four',
-                            phone: '(312) 555-1212',
-                            status: 'Flown',
-                            flight: 'SSHF-Nov2024'
-                        }
-                    },
-                    {
-                        id: '5',
-                        key: ['3125551212'],
-                        value: {
-                            type: 'veteran',
-                            name: 'Flown Five',
-                            phone: '(312) 555-1212',
-                            status: 'Flown',
-                            flight: 'SSHF-Nov2024'
-                        }
-                    },
-                    {
-                        id: '6',
-                        key: ['3125551212'],
-                        value: {
-                            type: 'veteran',
-                            name: 'Active Match',
-                            phone: '(312) 555-1212',
-                            status: 'Active',
-                            flight: 'SSHF-Nov2024'
-                        }
-                    }
-                ]
+            const veteranRow = {
+                id: '6',
+                key: ['status', 'Active', 'Veteran', 'prefix', '3125551212'],
+                value: {
+                    type: 'veteran',
+                    name: 'Active Match',
+                    phone: '(312) 555-1212',
+                    matched_phone: '(312) 555-1212',
+                    matched_phone_type: 'day',
+                    status: 'Active',
+                    flight: 'SSHF-Nov2024'
+                }
             };
-
-            global.fetch = sinon.stub().resolves({
-                ok: true,
-                json: async () => mockDbResult
-            });
+            stubPhoneReads([[veteranRow], []]);
 
             await getSearch(req, res, next);
 
@@ -199,13 +140,14 @@ describe('Search Route', () => {
             expect(response.total_rows).to.equal(1);
             expect(response.rows).to.have.lengthOf(1);
             expect(response.rows[0].value.name).to.equal('Active Match');
-            expect(response.rows[0].value.status).to.equal('Active');
 
             const fetchUrl = global.fetch.firstCall.args[0];
+            expect(fetchUrl).to.include('/_design/basic/_view/all_by_scope_and_phone?');
             expect(fetchUrl).to.include(`limit=${SearchRequest.PHONE_PREFILTER_FETCH_LIMIT}`);
+            expect(fetchUrl).to.include(encodeURIComponent('["status","Active","Veteran","prefix","3125551212"]'));
         });
 
-        it('should apply user limit after phone status and flight filtering', async () => {
+        it('should apply user limit after merging phone scope reads', async () => {
             req.query = {
                 limit: 1,
                 lastname: 'Ignored',
@@ -214,50 +156,35 @@ describe('Search Route', () => {
                 phone_num: '(312) 555-1212'
             };
 
-            const mockDbResult = {
-                total_rows: 3,
-                offset: 0,
-                rows: [
-                    {
-                        id: '1',
-                        key: ['3125551212'],
-                        value: {
-                            type: 'veteran',
-                            name: 'Active One',
-                            phone: '(312) 555-1212',
-                            status: 'Active',
-                            flight: 'SSHF-Nov2024'
-                        }
-                    },
-                    {
-                        id: '2',
-                        key: ['3125551212'],
-                        value: {
-                            type: 'veteran',
-                            name: 'Active Two',
-                            phone: '(312) 555-1212',
-                            status: 'Active',
-                            flight: 'SSHF-Oct2024'
-                        }
-                    },
-                    {
-                        id: '3',
-                        key: ['3125551212'],
-                        value: {
-                            type: 'veteran',
-                            name: 'Flown One',
-                            phone: '(312) 555-1212',
-                            status: 'Flown',
-                            flight: 'SSHF-Nov2024'
-                        }
+            const veteranRows = [
+                {
+                    id: '1',
+                    key: ['status', 'Active', 'Veteran', 'prefix', '3125551212'],
+                    value: {
+                        type: 'veteran',
+                        name: 'Active One',
+                        phone: '(312) 555-1212',
+                        matched_phone: '(312) 555-1212',
+                        matched_phone_type: 'day',
+                        status: 'Active',
+                        flight: 'SSHF-Nov2024'
                     }
-                ]
-            };
-
-            global.fetch = sinon.stub().resolves({
-                ok: true,
-                json: async () => mockDbResult
-            });
+                },
+                {
+                    id: '2',
+                    key: ['status', 'Active', 'Veteran', 'prefix', '3125551212'],
+                    value: {
+                        type: 'veteran',
+                        name: 'Active Two',
+                        phone: '(312) 555-1212',
+                        matched_phone: '(312) 555-1212',
+                        matched_phone_type: 'day',
+                        status: 'Active',
+                        flight: 'SSHF-Oct2024'
+                    }
+                }
+            ];
+            stubPhoneReads([veteranRows, []]);
 
             await getSearch(req, res, next);
 
@@ -265,9 +192,10 @@ describe('Search Route', () => {
             expect(response.total_rows).to.equal(2);
             expect(response.rows).to.have.lengthOf(1);
             expect(response.rows[0].value.name).to.equal('Active One');
+            expect(response.has_more).to.equal(true);
         });
 
-        it('should filter phone search results by both status and flight', async () => {
+        it('uses the status phone scope and ignores flight when status and flight are both set', async () => {
             req.query = {
                 limit: 25,
                 lastname: 'Ignored',
@@ -276,90 +204,47 @@ describe('Search Route', () => {
                 phone_num: '(312) 555-1212'
             };
 
-            const mockDbResult = {
-                total_rows: 4,
-                offset: 0,
-                rows: [
-                    {
-                        id: '1',
-                        key: ['3125551212'],
-                        value: {
-                            type: 'veteran',
-                            name: 'John Smith',
-                            phone: '(312) 555-1212',
-                            city: 'Chicago, IL',
-                            appdate: '2024-01-15',
-                            flight: 'SSHF-Nov2024',
-                            status: 'Active',
-                            pairing: 'Jane Doe',
-                            pairingId: 'g1'
-                        }
-                    },
-                    {
-                        id: '2',
-                        key: ['3125551212'],
-                        value: {
-                            type: 'guardian',
-                            name: 'Jane Doe',
-                            phone: '(312) 555-1212',
-                            city: 'Chicago, IL',
-                            appdate: '2024-02-10',
-                            flight: 'SSHF-Nov2024',
-                            status: 'Flown',
-                            pairing: 'John Smith',
-                            pairingId: 'v1'
-                        }
-                    },
-                    {
-                        id: '3',
-                        key: ['3125551212'],
-                        value: {
-                            type: 'veteran',
-                            name: 'Bob Example',
-                            phone: '(312) 555-1212',
-                            city: 'Naperville, IL',
-                            appdate: '2024-03-05',
-                            flight: 'SSHF-Oct2024',
-                            status: 'Active',
-                            pairing: 'None',
-                            pairingId: ''
-                        }
-                    },
-                    {
-                        id: '4',
-                        key: ['3125551212'],
-                        value: {
-                            type: 'veteran',
-                            name: 'Active Match',
-                            phone: '(312) 555-1212',
-                            city: 'Evanston, IL',
-                            appdate: '2024-04-20',
-                            flight: 'SSHF-Nov2024',
-                            status: 'Active',
-                            pairing: 'None',
-                            pairingId: ''
-                        }
+            const veteranRows = [
+                {
+                    id: '1',
+                    key: ['status', 'Active', 'Veteran', 'prefix', '3125551212'],
+                    value: {
+                        type: 'veteran',
+                        name: 'John Smith',
+                        phone: '(312) 555-1212',
+                        matched_phone: '(312) 555-1212',
+                        matched_phone_type: 'day',
+                        flight: 'SSHF-Nov2024',
+                        status: 'Active'
                     }
-                ]
-            };
-
-            global.fetch = sinon.stub().resolves({
-                ok: true,
-                json: async () => mockDbResult
-            });
+                },
+                {
+                    id: '3',
+                    key: ['status', 'Active', 'Veteran', 'prefix', '3125551212'],
+                    value: {
+                        type: 'veteran',
+                        name: 'Bob Example',
+                        phone: '(312) 555-1212',
+                        matched_phone: '(312) 555-1212',
+                        matched_phone_type: 'day',
+                        flight: 'SSHF-Oct2024',
+                        status: 'Active'
+                    }
+                }
+            ];
+            stubPhoneReads([veteranRows, []]);
 
             await getSearch(req, res, next);
 
-            expect(res.json.calledOnce).to.be.true;
+            expect(new SearchRequest(req.query).flight).to.equal('All');
+            expect(global.fetch.firstCall.args[0]).to.include(encodeURIComponent('["status","Active","Veteran","prefix","3125551212"]'));
+            expect(global.fetch.firstCall.args[0]).to.not.include('SSHF-Nov2024');
+
             const response = res.json.firstCall.args[0];
             expect(response.total_rows).to.equal(2);
             expect(response.rows).to.have.lengthOf(2);
-            expect(response.rows[0].value.status).to.equal('Active');
-            expect(response.rows[0].value.flight).to.equal('SSHF-Nov2024');
-            expect(response.rows[0].value.phone).to.equal('(312) 555-1212');
-            expect(response.rows[1].value.status).to.equal('Active');
-            expect(response.rows[1].value.flight).to.equal('SSHF-Nov2024');
-            expect(response.rows[1].value.phone).to.equal('(312) 555-1212');
+            expect(response.rows.map((row) => row.value.name)).to.deep.equal(['Bob Example', 'John Smith']);
+            expect(response.rows.every((row) => row.value.status === 'Active')).to.equal(true);
         });
 
         it('should handle phone search responses with missing rows', async () => {
@@ -371,15 +256,7 @@ describe('Search Route', () => {
                 phone_num: '(312) 555-1212'
             };
 
-            const mockDbResult = {
-                total_rows: 0,
-                offset: 0
-            };
-
-            global.fetch = sinon.stub().resolves({
-                ok: true,
-                json: async () => mockDbResult
-            });
+            stubPhoneReads([[], []]);
 
             await getSearch(req, res, next);
 

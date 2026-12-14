@@ -1,5 +1,6 @@
 import { expect } from 'chai';
 import { SearchRequest } from '../models/search_request.js';
+import { prefixRange } from '../models/paged_response.js';
 
 describe('SearchRequest', () => {
     describe('constructor', () => {
@@ -7,6 +8,8 @@ describe('SearchRequest', () => {
             const request = new SearchRequest();
             expect(request.limit).to.equal(25);
             expect(request.lastname).to.equal('');
+            expect(request.offset).to.equal(0);
+            expect(request.type).to.equal(null);
             expect(request.status).to.equal('Active');
             expect(request.flight).to.equal('All');
             expect(request.phone_num).to.equal('');
@@ -24,7 +27,7 @@ describe('SearchRequest', () => {
             expect(request.limit).to.equal(50);
             expect(request.lastname).to.equal('Smith');
             expect(request.status).to.equal('Flown');
-            expect(request.flight).to.equal('All'); // Should be 'All' due to validation
+            expect(request.flight).to.equal('All');
             expect(request.phone_num).to.equal('');
         });
     });
@@ -38,13 +41,13 @@ describe('SearchRequest', () => {
             expect(request.flight).to.equal('All');
         });
 
-        it('should not force flight to All when phone_num is provided', () => {
+        it('forces flight to All when phone_num is provided and status is not All', () => {
             const request = new SearchRequest({
                 status: 'Active',
                 flight: 'SSHF-Nov2024',
                 phone_num: '555-1212'
             });
-            expect(request.flight).to.equal('SSHF-Nov2024');
+            expect(request.flight).to.equal('All');
         });
 
         it('should throw validation error when phone_num has fewer than 3 digits', () => {
@@ -55,34 +58,34 @@ describe('SearchRequest', () => {
     });
 
     describe('getViewName', () => {
-        it('should return all_by_status_and_name when status is not All', () => {
+        it('should return all_by_status_type_and_name when status is not All', () => {
             const request = new SearchRequest({ status: 'Active' });
-            expect(request.getViewName()).to.equal('all_by_status_and_name');
+            expect(request.getViewName()).to.equal('all_by_status_type_and_name');
         });
 
-        it('should return all_by_phone_number when phone_num is provided', () => {
+        it('should return all_by_scope_and_phone when phone_num is provided', () => {
             const request = new SearchRequest({
                 phone_num: '(312) 555-1212',
                 status: 'All',
                 flight: 'All'
             });
-            expect(request.getViewName()).to.equal('all_by_phone_number2');
+            expect(request.getViewName()).to.equal('all_by_scope_and_phone');
         });
 
-        it('should return all_by_flight_and_name when flight is not All', () => {
-            const request = new SearchRequest({ 
+        it('should return all_by_flight_type_and_name when flight is not All', () => {
+            const request = new SearchRequest({
                 status: 'All',
                 flight: 'SSHF-Nov2024'
             });
-            expect(request.getViewName()).to.equal('all_by_flight_and_name');
+            expect(request.getViewName()).to.equal('all_by_flight_type_and_name');
         });
 
-        it('should return all_by_name when both status and flight are All', () => {
-            const request = new SearchRequest({ 
+        it('should return all_by_type_and_name when both status and flight are All', () => {
+            const request = new SearchRequest({
                 status: 'All',
                 flight: 'All'
             });
-            expect(request.getViewName()).to.equal('all_by_name');
+            expect(request.getViewName()).to.equal('all_by_type_and_name');
         });
     });
 
@@ -93,43 +96,32 @@ describe('SearchRequest', () => {
                 lastname: 'Smith'
             });
             const params = new URLSearchParams(request.toQueryParams());
-            expect(params.get('startkey')).to.equal('["Active","Smith"]');
-            expect(params.get('endkey')).to.equal('["Active","\ufff0"]');
+            expect(params.get('startkey')).to.equal('["Active","*","smith"]');
+            expect(params.get('endkey')).to.equal('["Active","*","smith\ufff0"]');
+            expect(params.get('reduce')).to.equal('false');
+            expect(params.get('limit')).to.equal('26');
         });
 
-        it('should generate correct params for phone search', () => {
+        it('should describe the name list read for an all-scope phone-free search only', () => {
             const request = new SearchRequest({
                 lastname: 'Smith',
                 phone_num: '(312) 555-1212',
                 status: 'All',
                 flight: 'All'
             });
-            const params = new URLSearchParams(request.toQueryParams());
-            expect(params.get('startkey')).to.equal('["3125551212"]');
-            expect(params.get('endkey')).to.equal('["3125551212\ufff0"]');
-            expect(params.get('limit')).to.equal('25');
+            const params = request.toQueryParams();
+            expect(params).to.equal('');
         });
 
-        it('should use elevated fetch limit for phone search when status or flight filters apply', () => {
+        it('should use limit plus one for name list reads', () => {
             const request = new SearchRequest({
-                phone_num: '(312) 555-1212',
+                phone_num: '',
                 status: 'Active',
                 flight: 'All',
                 limit: 5
             });
             const params = new URLSearchParams(request.toQueryParams());
-            expect(params.get('limit')).to.equal(String(SearchRequest.PHONE_PREFILTER_FETCH_LIMIT));
-        });
-
-        it('should use user limit for phone search when status and flight are All', () => {
-            const request = new SearchRequest({
-                phone_num: '(312) 555-1212',
-                status: 'All',
-                flight: 'All',
-                limit: 5
-            });
-            const params = new URLSearchParams(request.toQueryParams());
-            expect(params.get('limit')).to.equal('5');
+            expect(params.get('limit')).to.equal('6');
         });
 
         it('should ignore lastname for key generation when phone_num is provided', () => {
@@ -137,8 +129,7 @@ describe('SearchRequest', () => {
                 lastname: 'CompletelyIgnored',
                 phone_num: '999-8888'
             });
-            const params = new URLSearchParams(request.toQueryParams());
-            expect(params.get('startkey')).to.equal('["9998888"]');
+            expect(request.toQueryParams()).to.equal('');
         });
 
         it('should generate correct params for flight search', () => {
@@ -148,8 +139,8 @@ describe('SearchRequest', () => {
                 lastname: 'Smith'
             });
             const params = new URLSearchParams(request.toQueryParams());
-            expect(params.get('startkey')).to.equal('["SSHF-Nov2024","Smith"]');
-            expect(params.get('endkey')).to.equal('["SSHF-Nov2024","\ufff0"]');
+            expect(params.get('startkey')).to.equal('["SSHF-Nov2024","*","smith"]');
+            expect(params.get('endkey')).to.equal('["SSHF-Nov2024","*","smith\ufff0"]');
         });
 
         it('should generate correct params for name-only search', () => {
@@ -159,40 +150,40 @@ describe('SearchRequest', () => {
                 lastname: 'Smith'
             });
             const params = new URLSearchParams(request.toQueryParams());
-            expect(params.get('startkey')).to.equal('["Smith"]');
-            expect(params.get('endkey')).to.equal('["\ufff0"]');
-            expect(params.get('limit')).to.equal('25');
+            expect(params.get('startkey')).to.equal('["*","smith"]');
+            expect(params.get('endkey')).to.equal('["*","smith\ufff0"]');
+            expect(params.get('limit')).to.equal('26');
         });
 
-        it('should strip spaces from lastname startkeys to match the name index', () => {
+        it('normalizes lastname keys to a lowercased prefix', () => {
             const cases = [
                 {
                     label: 'Le Roy',
                     status: 'Active',
                     flight: 'All',
-                    startkey: '["Active","LeRoy"]',
-                    endkey: '["Active","\ufff0"]'
+                    startkey: '["Active","*","leroy"]',
+                    endkey: '["Active","*","leroy\ufff0"]'
                 },
                 {
                     label: 'le roy',
                     status: 'All',
                     flight: 'All',
-                    startkey: '["leroy"]',
-                    endkey: '["\ufff0"]'
+                    startkey: '["*","leroy"]',
+                    endkey: '["*","leroy\ufff0"]'
                 },
                 {
                     label: 'LeRoy',
                     status: 'Active',
                     flight: 'All',
-                    startkey: '["Active","LeRoy"]',
-                    endkey: '["Active","\ufff0"]'
+                    startkey: '["Active","*","leroy"]',
+                    endkey: '["Active","*","leroy\ufff0"]'
                 },
                 {
                     label: 'leroy',
                     status: 'All',
                     flight: 'SSHF-Nov2024',
-                    startkey: '["SSHF-Nov2024","leroy"]',
-                    endkey: '["SSHF-Nov2024","\ufff0"]'
+                    startkey: '["SSHF-Nov2024","*","leroy"]',
+                    endkey: '["SSHF-Nov2024","*","leroy\ufff0"]'
                 }
             ];
 
@@ -206,6 +197,7 @@ describe('SearchRequest', () => {
                 expect(params.get('startkey'), label).to.equal(startkey);
                 expect(params.get('endkey'), label).to.equal(endkey);
                 expect(request.lastname, label).to.equal(label);
+                expect(request.lastnameKey, label).to.equal(prefixRange(label).startkey);
             });
         });
 
@@ -215,20 +207,21 @@ describe('SearchRequest', () => {
                 flight: 'All',
                 lastname: "O'Brien"
             });
-            expect(new URLSearchParams(obrien.toQueryParams()).get('startkey')).to.equal('["OBrien"]');
+            expect(new URLSearchParams(obrien.toQueryParams()).get('startkey')).to.equal('["*","obrien"]');
 
             const stJohn = new SearchRequest({
                 status: 'Active',
                 lastname: 'St. John'
             });
-            expect(new URLSearchParams(stJohn.toQueryParams()).get('startkey')).to.equal('["Active","StJohn"]');
+            expect(new URLSearchParams(stJohn.toQueryParams()).get('startkey')).to.equal('["Active","*","stjohn"]');
 
             const hyphenated = new SearchRequest({
                 status: 'All',
                 flight: 'SSHF-Nov2024',
                 lastname: 'Smith-Jones'
             });
-            expect(new URLSearchParams(hyphenated.toQueryParams()).get('startkey')).to.equal('["SSHF-Nov2024","Smith-Jones"]');
+            expect(new URLSearchParams(hyphenated.toQueryParams()).get('startkey'))
+                .to.equal('["SSHF-Nov2024","*","smith-jones"]');
         });
     });
 
@@ -241,16 +234,18 @@ describe('SearchRequest', () => {
                 flight: 'All',
                 phone_num: ''
             });
-            
+
             const json = request.toJSON();
-            
+
             expect(json).to.deep.equal({
                 limit: 50,
+                offset: 0,
                 lastname: 'Smith',
+                type: null,
                 status: 'Active',
                 flight: 'All',
                 phone_num: '',
-                viewName: 'all_by_status_and_name'
+                viewName: 'all_by_status_type_and_name'
             });
         });
 
@@ -263,4 +258,4 @@ describe('SearchRequest', () => {
             expect(request.toJSON().lastname).to.equal('Le Roy');
         });
     });
-}); 
+});

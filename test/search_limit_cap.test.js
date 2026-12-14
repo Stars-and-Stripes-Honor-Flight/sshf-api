@@ -346,7 +346,47 @@ describe('caller-controlled CouchDB page size', () => {
     });
 
     describe('GET /search', () => {
-        const wideEnd = JSON.stringify(['\ufff0']);
+        const wideEnd = JSON.stringify(['*', '\ufff0']);
+
+        function installSearchFetch(listBody, countValue = listBody.rows.length) {
+            const listDelivered = jsonBody(listBody);
+            const countDelivered = jsonBody({ rows: [{ value: countValue }] });
+            const calls = [];
+            global.fetch = async (url, options) => {
+                calls.push({ url, options });
+                const reduce = queryParamsFrom(url).get('reduce');
+                return reduce === 'true' ? countDelivered.response : listDelivered.response;
+            };
+            return { calls, listDelivered };
+        }
+
+        async function runSearchHandler(search, rowCount) {
+            return asCloudRun(async () => {
+                const query = await expressQuery(search);
+                const req = {
+                    query,
+                    user: reader(),
+                    dbCookie: 'session-cookie'
+                };
+                expectRecordsReadAllows(req);
+                const listBody = searchResultBody(rowCount);
+                const installed = installSearchFetch(listBody);
+                const res = jsonSink();
+                await getSearch(req, res, () => {});
+                expect(res.statusCode).to.equal(200);
+                const listCall = installed.calls.find((call) => queryParamsFrom(call.url).get('reduce') !== 'true');
+                expect(listCall, 'list read').to.be.an('object');
+                expect(installed.calls.length).to.be.at.least(1);
+                expect(installed.listDelivered.bytesRead()).to.equal(installed.listDelivered.byteLength);
+                return {
+                    query,
+                    res,
+                    params: queryParamsFrom(listCall.url),
+                    url: listCall.url,
+                    calls: installed.calls
+                };
+            });
+        }
 
         it('is authenticate, records:read, database session, then getSearch', () => {
             expectReaderRoute('/search', 'getSearch');
@@ -359,134 +399,140 @@ describe('caller-controlled CouchDB page size', () => {
             });
         });
 
-        it('sends an oversized empty-name scan of all_by_name with a limit of at most the query maximum', async () => {
-            const result = await runReaderHandler(
+        it('sends an oversized empty-name scan of all_by_type_and_name with a limit of at most the query maximum', async () => {
+            const result = await runSearchHandler(
                 `lastname=&status=All&flight=All&limit=${OVERSIZED_LIMIT}`,
-                getSearch,
-                searchResultBody(ROWS_ABOVE_MAX)
+                ROWS_ABOVE_MAX
             );
 
             expect(result.query.limit).to.equal(OVERSIZED_LIMIT);
-            expect(result.url).to.include('/_design/basic/_view/all_by_name?');
-            expect(result.params.get('startkey')).to.equal(JSON.stringify(['']));
+            expect(result.url).to.include('/_design/basic/_view/all_by_type_and_name?');
+            expect(result.params.get('startkey')).to.equal(JSON.stringify(['*', '']));
             expect(result.params.get('endkey')).to.equal(wideEnd);
             expect(result.params.get('descending')).to.equal('false');
-            expectClampedLimit(result.params, PAGE_MAX);
+            expectClampedLimit(result.params, PAGE_MAX + 1, PAGE_MAX + 1);
         });
 
         it('falls back to the default page size when limit is not numeric', async () => {
-            const result = await runReaderHandler(
+            const result = await runSearchHandler(
                 'lastname=&status=All&flight=All&limit=abc',
-                getSearch,
-                searchResultBody(1)
+                1
             );
 
             expect(result.query.limit).to.equal('abc');
-            expect(result.url).to.include('/_design/basic/_view/all_by_name?');
-            expectClampedLimit(result.params, SEARCH_DEFAULT);
+            expect(result.url).to.include('/_design/basic/_view/all_by_type_and_name?');
+            expectClampedLimit(result.params, SEARCH_DEFAULT + 1, PAGE_MAX + 1);
         });
 
         it('falls back to the default page size when limit is repeated', async () => {
-            const result = await runReaderHandler(
+            const result = await runSearchHandler(
                 `lastname=&status=All&flight=All&limit=100&limit=${OVERSIZED_LIMIT}`,
-                getSearch,
-                searchResultBody(1)
+                1
             );
 
             expect(result.query.limit).to.deep.equal(['100', OVERSIZED_LIMIT]);
-            expectBoundedLimit(result.params);
+            expectBoundedLimit(result.params, PAGE_MAX + 1);
         });
 
         it('clamps a padded oversized limit and does not forward scientific notation', async () => {
-            const padded = await runReaderHandler(
+            const padded = await runSearchHandler(
                 'lastname=&status=All&flight=All&limit=%2010000000%20',
-                getSearch,
-                searchResultBody(1)
+                1
             );
             expect(padded.query.limit).to.equal(' 10000000 ');
-            expectClampedLimit(padded.params, PAGE_MAX);
+            expectClampedLimit(padded.params, PAGE_MAX + 1, PAGE_MAX + 1);
 
-            const scientific = await runReaderHandler(
+            const scientific = await runSearchHandler(
                 'lastname=&status=All&flight=All&limit=1e7',
-                getSearch,
-                searchResultBody(1)
+                1
             );
             expect(scientific.query.limit).to.equal('1e7');
-            expectBoundedLimit(scientific.params);
+            expectBoundedLimit(scientific.params, PAGE_MAX + 1);
         });
 
-        it(`clamps limit 101 to ${PAGE_MAX} while view paging allows ${VIEW_PAGE_MAX}`, async () => {
-            const result = await runReaderHandler(
+        it(`clamps limit 101 to ${PAGE_MAX} while the list read requests ${PAGE_MAX + 1} rows`, async () => {
+            const result = await runSearchHandler(
                 'lastname=Smith&status=Active&flight=All&limit=101',
-                getSearch,
-                searchResultBody(1)
+                1
             );
 
             expect(result.query.limit).to.equal('101');
-            expectClampedLimit(result.params, PAGE_MAX, PAGE_MAX);
+            expectClampedLimit(result.params, PAGE_MAX + 1, PAGE_MAX + 1);
         });
 
         it('keeps an in-range limit and still reads every returned row', async () => {
-            const result = await runReaderHandler(
+            const result = await runSearchHandler(
                 'lastname=Smith&status=Active&flight=All&limit=40',
-                getSearch,
-                searchResultBody(2)
+                2
             );
 
-            expect(result.url).to.include('/_design/basic/_view/all_by_status_and_name?');
-            expect(result.params.get('startkey')).to.equal(JSON.stringify(['Active', 'Smith']));
-            expect(result.params.get('endkey')).to.equal(JSON.stringify(['Active', '\ufff0']));
-            expectClampedLimit(result.params, 40);
+            expect(result.url).to.include('/_design/basic/_view/all_by_status_type_and_name?');
+            expect(result.params.get('startkey')).to.equal(JSON.stringify(['Active', '*', 'smith']));
+            expect(result.params.get('endkey')).to.equal(JSON.stringify(['Active', '*', 'smith\ufff0']));
+            expectClampedLimit(result.params, 41, PAGE_MAX + 1);
             expect(result.res.body.rows.map((row) => row.id)).to.deep.equal(['person-0', 'person-1']);
         });
 
         it('uses the default page size when limit is omitted', async () => {
-            const result = await runReaderHandler(
+            const result = await runSearchHandler(
                 'lastname=&status=All&flight=All',
-                getSearch,
-                searchResultBody(1)
+                1
             );
 
             expect(result.query.limit).to.equal(undefined);
-            expectClampedLimit(result.params, SEARCH_DEFAULT);
+            expectClampedLimit(result.params, SEARCH_DEFAULT + 1, PAGE_MAX + 1);
         });
 
         it('clamps an oversized status-and-name search', async () => {
-            const result = await runReaderHandler(
+            const result = await runSearchHandler(
                 `lastname=Sm&status=Active&flight=SSHF-Nov2024&limit=${OVERSIZED_LIMIT}`,
-                getSearch,
-                searchResultBody(1)
+                1
             );
 
-            expect(result.url).to.include('/_design/basic/_view/all_by_status_and_name?');
-            expect(result.params.get('endkey')).to.equal(JSON.stringify(['Active', '\ufff0']));
-            expectClampedLimit(result.params, PAGE_MAX);
+            expect(result.url).to.include('/_design/basic/_view/all_by_status_type_and_name?');
+            expect(result.params.get('endkey')).to.equal(JSON.stringify(['Active', '*', 'sm\ufff0']));
+            expectClampedLimit(result.params, PAGE_MAX + 1, PAGE_MAX + 1);
         });
 
         it('clamps an oversized flight-and-name search', async () => {
-            const result = await runReaderHandler(
+            const result = await runSearchHandler(
                 `lastname=&status=All&flight=SSHF-Nov2024&limit=${OVERSIZED_LIMIT}`,
-                getSearch,
-                searchResultBody(1)
+                1
             );
 
-            expect(result.url).to.include('/_design/basic/_view/all_by_flight_and_name?');
-            expect(result.params.get('startkey')).to.equal(JSON.stringify(['SSHF-Nov2024', '']));
-            expect(result.params.get('endkey')).to.equal(JSON.stringify(['SSHF-Nov2024', '\ufff0']));
-            expectClampedLimit(result.params, PAGE_MAX);
+            expect(result.url).to.include('/_design/basic/_view/all_by_flight_type_and_name?');
+            expect(result.params.get('startkey')).to.equal(JSON.stringify(['SSHF-Nov2024', '*', '']));
+            expect(result.params.get('endkey')).to.equal(JSON.stringify(['SSHF-Nov2024', '*', '\ufff0']));
+            expectClampedLimit(result.params, PAGE_MAX + 1, PAGE_MAX + 1);
         });
 
-        it('clamps an oversized phone search that does not post-filter', async () => {
-            const result = await runReaderHandler(
-                `phone_num=3125551212&status=All&flight=All&limit=${OVERSIZED_LIMIT}`,
-                getSearch,
-                searchResultBody(1)
-            );
-
-            expect(result.url).to.include('/_design/basic/_view/all_by_phone_number2?');
-            expect(result.params.get('startkey')).to.equal(JSON.stringify(['3125551212']));
-            expect(result.params.get('endkey')).to.equal(JSON.stringify(['3125551212\ufff0']));
-            expectClampedLimit(result.params, PAGE_MAX);
+        it('clamps an oversized phone search with scoped 10000-row reads', async () => {
+            await asCloudRun(async () => {
+                const search = `phone_num=3125551212&status=All&flight=All&limit=${OVERSIZED_LIMIT}`;
+                const query = await expressQuery(search);
+                const req = {
+                    query,
+                    user: reader(),
+                    dbCookie: 'session-cookie'
+                };
+                expectRecordsReadAllows(req);
+                const calls = [];
+                global.fetch = async (url, options) => {
+                    calls.push({ url, options });
+                    return jsonBody({ rows: [] }).response;
+                };
+                const res = jsonSink();
+                await getSearch(req, res, () => {});
+                expect(res.statusCode).to.equal(200);
+                expect(calls).to.have.lengthOf(2);
+                const params = queryParamsFrom(calls[0].url);
+                expect(calls[0].url).to.include('/_design/basic/_view/all_by_scope_and_phone?');
+                expect(params.get('startkey')).to.equal(JSON.stringify(['all', '', 'Veteran', 'prefix', '3125551212']));
+                expect(params.get('endkey')).to.equal(JSON.stringify(['all', '', 'Veteran', 'prefix', '3125551212\ufff0']));
+                expect(params.get('limit')).to.equal(String(SearchRequest.PHONE_PREFILTER_FETCH_LIMIT));
+                expect(query.limit).to.equal(OVERSIZED_LIMIT);
+                expect(res.body.rows).to.have.lengthOf(0);
+            });
         });
     });
 

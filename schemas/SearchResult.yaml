@@ -9,6 +9,13 @@ properties:
   phone:
     type: string
     description: 'Phone number'
+  matched_phone:
+    type: string
+    description: 'Raw stored phone value that matched a phone search'
+  matched_phone_type:
+    type: string
+    enum: ['day', 'evening', 'mobile']
+    description: 'Which address phone field matched'
   city:
     type: string
     description: 'City of residence'
@@ -26,4 +33,4 @@ properties:
     description: 'Name of paired person'
   pairingId:
     type: string
-    description: 'ID of paired person' 
+    description: 'ID of paired person'

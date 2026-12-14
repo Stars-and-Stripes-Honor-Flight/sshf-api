@@ -389,7 +389,7 @@ describe('unbounded view page parameters', () => {
             expect(result.body.rows.length).to.be.at.least(1);
             expect(result.body.rows[0].value.name).to.include('Pat');
             expect(result.body.rows.length).to.be.at.most(QUERY_PAGE_MAX);
-            assertDatabasePageBounded(calls, QUERY_PAGE_MAX);
+            assertDatabasePageBounded(calls, QUERY_PAGE_MAX + 1);
         });
     });
 
