@@ -1,27 +1,13 @@
-import { parsePageOffset } from './page_limit.js';
+import { parsePageLimit, parsePageOffset } from './page_limit.js';
 import { normalizeLastName } from './paged_response.js';
 import { REVIEW_APPLICATION_STATUSES } from './review_application.js';
 
 const DEFAULT_LIMIT = 25;
-const MAX_LIMIT = 500;
 
 const STATUS_ERROR = 'Invalid application status';
 const TYPE_ERROR = 'Application type must be VeteranApp or GuardianApp';
 
 const APPLICATION_TYPES = ['VeteranApp', 'GuardianApp'];
-
-function parseReviewListLimit(rawLimit) {
-    let parsed;
-    if (Array.isArray(rawLimit) && rawLimit.length === 1) {
-        parsed = parseInt(rawLimit[0], 10);
-    } else {
-        parsed = parseInt(rawLimit, 10);
-    }
-    if (Number.isNaN(parsed)) {
-        return DEFAULT_LIMIT;
-    }
-    return Math.min(Math.max(parsed, 1), MAX_LIMIT);
-}
 
 function parseType(rawType) {
     if (rawType === undefined || rawType === null) {
@@ -41,7 +27,7 @@ export class ReviewListRequest {
             this.type = null;
         }
         this.offset = parsePageOffset(data.offset);
-        this.limit = parseReviewListLimit(data.limit);
+        this.limit = parsePageLimit(data.limit, DEFAULT_LIMIT);
         this.lastname = data.lastname ?? '';
         this.lastnameKey = normalizeLastName(this.lastname);
     }

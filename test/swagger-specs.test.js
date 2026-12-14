@@ -723,7 +723,7 @@ describe('OpenAPI spec generation', () => {
         expect(position.minimum).to.equal(1);
     });
 
-    it('documents offset, type, and lastname on GET /review/applications and keeps limit at 1-500', () => {
+    it('documents offset, type, and lastname on GET /review/applications and keeps limit at 1-100', () => {
         expect(specs.info.version).to.equal('2.2.0');
 
         const operation = specs.paths['/review/applications']?.get;
@@ -739,7 +739,7 @@ describe('OpenAPI spec generation', () => {
         expect(byName.status.schema.default).to.equal('New');
         expect(byName.limit.schema.type).to.equal('integer');
         expect(byName.limit.schema.minimum).to.equal(1);
-        expect(byName.limit.schema.maximum).to.equal(500);
+        expect(byName.limit.schema.maximum).to.equal(100);
         expect(byName.limit.schema.default).to.equal(25);
 
         expect(byName.offset.required).to.not.equal(true);
