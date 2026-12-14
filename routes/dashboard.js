@@ -12,7 +12,7 @@ import { getDashboardPayload } from '../models/dashboard.js';
  *       counts use the existing waitlist_veterans view with include_docs.
  *       Per-flight people counts use flight_pairings with include_docs.
  *       Confirmed and seated read non-empty strings on the person document.
- *       Mail received and training complete read boolean true only.
+ *       Mail received, training complete, and medical form read boolean true only.
  *       Responses are cached in process for 60 seconds per Cloud Run instance.
  *     tags: [Dashboard]
  *     security:
