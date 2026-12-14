@@ -80,6 +80,7 @@ import { listReports, runReport } from './routes/reports.js';
 import {
     createReviewApplication,
     listReviewApplications,
+    listReviewApplicationCounts,
     retrieveReviewApplication,
     updateReviewApplication,
     updateReviewApplicationStatus,
@@ -275,6 +276,7 @@ app.get("/reports/:id", authenticate, requireRoutePermission('GET', '/reports/:i
 // Intake is called by the hf_appcollector Cloud Function with a service-account ID token.
 app.post("/review/applications", authenticateIntake, reviewDbSession, createReviewApplication);
 app.get("/review/applications", authenticate, requireRoutePermission('GET', '/review/applications'), reviewDbSession, listReviewApplications);
+app.get("/review/applications/counts", authenticate, requireRoutePermission('GET', '/review/applications/counts'), reviewDbSession, listReviewApplicationCounts);
 app.get("/review/applications/:id", authenticate, requireRoutePermission('GET', '/review/applications/:id'), reviewDbSession, retrieveReviewApplication);
 app.get("/review/applications/:id/possible-matches", authenticate, requireRoutePermission('GET', '/review/applications/:id/possible-matches'), dbSession, reviewDbSession, listPossibleMatches);
 app.put("/review/applications/:id", authenticate, requireRoutePermission('PUT', '/review/applications/:id'), reviewDbSession, updateReviewApplication);

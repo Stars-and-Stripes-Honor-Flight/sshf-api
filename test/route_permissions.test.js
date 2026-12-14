@@ -205,7 +205,7 @@ describe('Phase 3 route permissions', () => {
                 });
                 const dataRoutes = mounted.filter((route) => route.key !== 'GET /openapi.json');
                 // #172 adds GET /search/catalog and POST /search/structured.
-                expect(dataRoutes).to.have.length(70);
+                expect(dataRoutes).to.have.length(71);
                 for (const route of dataRoutes) {
                     expect(['authenticate', 'authenticateIntake'], route.key).to.include(route.name);
                 }

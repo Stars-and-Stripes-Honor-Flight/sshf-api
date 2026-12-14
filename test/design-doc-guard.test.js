@@ -253,7 +253,13 @@ describe('design doc reference guard', () => {
 
 const reviewDesignRoot = join(repoRoot, 'couchdb', 'design', 'hf-app-review');
 const newAppsFixture = join(repoRoot, 'test', 'fixtures', 'hf-app-review-new_apps.map.js');
-const REQUIRED_REVIEW_VIEWS = ['match_by_last_name', 'match_by_phone', 'new_apps'];
+const REQUIRED_REVIEW_VIEWS = [
+    'apps_by_status_last_name',
+    'apps_by_status_type',
+    'match_by_last_name',
+    'match_by_phone',
+    'new_apps'
+];
 
 function couchappTrim(text) {
     return String(text).replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
@@ -280,7 +286,7 @@ function designViewReferences() {
 }
 
 describe('hf-app-review design doc reference guard', () => {
-    it('finds new_apps, match_by_last_name, and match_by_phone on _design/hf-app-review', () => {
+    it('finds hf-app-review list and match views on _design/hf-app-review', () => {
         const source = readFileSync(join(repoRoot, 'routes', 'review-applications.js'), 'utf8');
         expect(source).to.match(/const REVIEW_VIEW_PATH = '_design\/hf-app-review\/_view\/new_apps'/);
 
@@ -325,9 +331,13 @@ describe('hf-app-review design doc reference guard', () => {
                     continue;
                 }
                 for (const entry of readdirSync(viewDir)) {
-                    if (entry !== 'map.js') {
-                        problems.push(`extra view file ${join(viewDir, entry)}`);
+                    if (entry === 'map.js') {
+                        continue;
                     }
+                    if (name === 'apps_by_status_type' && entry === 'reduce.js') {
+                        continue;
+                    }
+                    problems.push(`extra view file ${join(viewDir, entry)}`);
                 }
             }
         }

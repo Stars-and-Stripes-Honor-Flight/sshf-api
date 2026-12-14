@@ -1,0 +1,98 @@
+type: object
+required:
+  - counts
+  - by_type
+properties:
+  counts:
+    type: object
+    required:
+      - New
+      - Hold
+      - Accepted
+      - Rejected
+      - Trash
+    properties:
+      New:
+        type: integer
+        minimum: 0
+      Hold:
+        type: integer
+        minimum: 0
+      Accepted:
+        type: integer
+        minimum: 0
+      Rejected:
+        type: integer
+        minimum: 0
+      Trash:
+        type: integer
+        minimum: 0
+  by_type:
+    type: object
+    required:
+      - New
+      - Hold
+      - Accepted
+      - Rejected
+      - Trash
+    properties:
+      New:
+        type: object
+        required:
+          - VeteranApp
+          - GuardianApp
+        properties:
+          VeteranApp:
+            type: integer
+            minimum: 0
+          GuardianApp:
+            type: integer
+            minimum: 0
+      Hold:
+        type: object
+        required:
+          - VeteranApp
+          - GuardianApp
+        properties:
+          VeteranApp:
+            type: integer
+            minimum: 0
+          GuardianApp:
+            type: integer
+            minimum: 0
+      Accepted:
+        type: object
+        required:
+          - VeteranApp
+          - GuardianApp
+        properties:
+          VeteranApp:
+            type: integer
+            minimum: 0
+          GuardianApp:
+            type: integer
+            minimum: 0
+      Rejected:
+        type: object
+        required:
+          - VeteranApp
+          - GuardianApp
+        properties:
+          VeteranApp:
+            type: integer
+            minimum: 0
+          GuardianApp:
+            type: integer
+            minimum: 0
+      Trash:
+        type: object
+        required:
+          - VeteranApp
+          - GuardianApp
+        properties:
+          VeteranApp:
+            type: integer
+            minimum: 0
+          GuardianApp:
+            type: integer
+            minimum: 0

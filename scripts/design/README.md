@@ -4,6 +4,8 @@ Design document sources live under `couchdb/design/basic/` (`_design/basic`) and
 
 The `match_by_last_name` and `match_by_phone` views (on both `basic` and `hf-app-review`) support duplicate detection for applications under review. **Apply the design documents first**, allow time for the CouchDB **indexes build** to finish, **then deploy the API** that queries those views.
 
+For review application list paging and `GET /review/applications/counts`, deploy `--design hf-app-review` when `apps_by_status_type` and `apps_by_status_last_name` change. That updates the entire `_design/hf-app-review` document and rebuilds all hf-app-review view indexes; schedule off-hours when possible, wait for indexes to finish, then deploy the API.
+
 When removing lists from a live `_design/basic`, deploy the API that formats CSVs in Node first, then run `npm run deploy-design -- --apply`. Dropping list keys from the design doc does not rebuild view indexes.
 
 Deploy with:

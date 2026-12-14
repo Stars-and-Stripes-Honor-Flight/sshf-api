@@ -137,6 +137,7 @@ function sharedDocs() {
         application('emit-guardian', {
             type: 'GuardianApp',
             app_status: 'Accepted',
+            'First-Name': 'Guin',
             'Last-Name': "O'Sample. Ton",
             'Veteran-Preference': 'Vet Sample',
             from_email: 'guin.sample@example.com',
