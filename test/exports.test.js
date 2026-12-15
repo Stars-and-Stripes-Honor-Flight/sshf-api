@@ -1,7 +1,8 @@
 /**
  * Export routes stay GET /exports/flight, /exports/callcenterfollowup, and
- * /exports/tourlead. Handlers read the view (include_docs) and send the
- * CSV from models/export_csv.js. They do not call a CouchDB _list.
+ * /exports/tourlead. Handlers resolve flightName against the flights view,
+ * read the view (include_docs) in pages, and send the CSV from
+ * models/export_csv.js. They do not call a CouchDB _list.
  *   formatFlightCsv(rows)               active_by_flight
  *   formatCallCenterFollowupCsv(rows)   active_by_flight
  *   formatTourLeadCsv(rows)             flight_pairings
@@ -43,6 +44,20 @@ function viewResponse(rows) {
         json: async () => ({ total_rows: rows.length, offset: 0, rows }),
         text: async () => 'couchdb-list-body'
     };
+}
+
+function flightsViewResponse(names) {
+    return viewResponse(names.map((name, index) => ({
+        id: `flight-${index}`,
+        key: ['2026-04-01', name],
+        value: null
+    })));
+}
+
+function activeByFlightUrl() {
+    const call = global.fetch.getCalls()
+        .find((entry) => String(entry.args[0]).includes('/_design/basic/_view/active_by_flight?'));
+    return call ? String(call.args[0]) : null;
 }
 
 async function expectFormatterCsv(res, rows, formatName) {
@@ -100,19 +115,22 @@ describe('Exports Route Handlers', () => {
 
         it('exports CSV with default All filter', async () => {
             const rows = sampleExportRows('SSHF-Apr2026', ['SSHF-Apr2026', 'Veteran']);
-            global.fetch.resolves(viewResponse(rows));
+            global.fetch.onCall(0).resolves(flightsViewResponse(['SSHF-Apr2026']));
+            global.fetch.onCall(1).resolves(viewResponse(rows));
 
             await exportFlightCsv(req, res);
 
-            expect(global.fetch.calledOnce).to.be.true;
-            const url = global.fetch.firstCall.args[0];
+            expect(global.fetch.calledTwice).to.be.true;
+            expect(String(global.fetch.firstCall.args[0])).to.include('/_design/basic/_view/flights?');
+            const url = global.fetch.secondCall.args[0];
             expect(url).to.not.include('/_list/');
             expect(url).to.include('/_design/basic/_view/active_by_flight?');
             expect(url).to.include('startkey=%5B%22SSHF-Apr2026%22%2C%22a%22%5D');
             expect(url).to.include('endkey=%5B%22SSHF-Apr2026%22%2C%22Z%22%5D');
             expect(url).to.include('include_docs=true');
+            expect(url).to.include('limit=500');
 
-            const options = global.fetch.firstCall.args[1];
+            const options = global.fetch.secondCall.args[1];
             expect(options.headers.Accept).to.equal('application/json');
             expect(options.headers.Cookie).to.equal('AuthSession=test-cookie');
 
@@ -123,12 +141,13 @@ describe('Exports Route Handlers', () => {
 
         it('exports CSV with Veterans filter', async () => {
             const rows = sampleExportRows('SSHF-Apr2026', ['SSHF-Apr2026', 'Veteran']);
-            global.fetch.resolves(viewResponse(rows));
+            global.fetch.onCall(0).resolves(flightsViewResponse(['SSHF-Apr2026']));
+            global.fetch.onCall(1).resolves(viewResponse(rows));
             req.query.filter = 'Veterans';
 
             await exportFlightCsv(req, res);
 
-            const url = global.fetch.firstCall.args[0];
+            const url = activeByFlightUrl();
             expect(url).to.not.include('/_list/');
             expect(url).to.include('/_design/basic/_view/active_by_flight?');
             expect(url).to.include('startkey=%5B%22SSHF-Apr2026%22%2C%22Veteran%22%5D');
@@ -141,12 +160,13 @@ describe('Exports Route Handlers', () => {
 
         it('exports CSV with Guardians filter', async () => {
             const rows = sampleExportRows('SSHF-Apr2026', ['SSHF-Apr2026', 'Guardian']);
-            global.fetch.resolves(viewResponse(rows));
+            global.fetch.onCall(0).resolves(flightsViewResponse(['SSHF-Apr2026']));
+            global.fetch.onCall(1).resolves(viewResponse(rows));
             req.query.filter = 'Guardians';
 
             await exportFlightCsv(req, res);
 
-            const url = global.fetch.firstCall.args[0];
+            const url = activeByFlightUrl();
             expect(url).to.not.include('/_list/');
             expect(url).to.include('/_design/basic/_view/active_by_flight?');
             expect(url).to.include('startkey=%5B%22SSHF-Apr2026%22%2C%22Guardian%22%5D');
@@ -207,17 +227,19 @@ describe('Exports Route Handlers', () => {
         it('exports CSV when flightName is provided', async () => {
             req.query = { flightName: 'SSHF-Test01' };
             const rows = sampleExportRows('SSHF-Test01', ['SSHF-Test01', 'Veteran']);
-            global.fetch.resolves(viewResponse(rows));
+            global.fetch.onCall(0).resolves(flightsViewResponse(['SSHF-Test01']));
+            global.fetch.onCall(1).resolves(viewResponse(rows));
 
             await exportCallCenterFollowUpCsv(req, res);
 
-            const url = global.fetch.firstCall.args[0];
+            const url = activeByFlightUrl();
             expect(url).to.not.include('/_list/');
             expect(url).to.include('/_design/basic/_view/active_by_flight?');
             expect(url).to.include('startkey=%5B%22SSHF-Test01%22%2C%22a%22%5D');
             expect(url).to.include('endkey=%5B%22SSHF-Test01%22%2C%22Z%22%5D');
             expect(url).to.include('include_docs=true');
-            expect(global.fetch.firstCall.args[1].headers.Accept).to.equal('application/json');
+            expect(url).to.include('limit=500');
+            expect(global.fetch.secondCall.args[1].headers.Accept).to.equal('application/json');
             expect(res.setHeader.calledWith('Content-Type', 'text/csv')).to.be.true;
             expect(res.setHeader.calledWith('Content-Disposition', 'attachment; filename="CallCenterFollowUp.csv"')).to.be.true;
             await expectFormatterCsv(res, rows, 'formatCallCenterFollowupCsv');
@@ -243,14 +265,6 @@ describe('Exports Route Handlers', () => {
             expect(res.json.calledOnce).to.be.true;
             expect(res.json.firstCall.args[0].error).to.equal('flightName parameter is required');
         });
-
-        function flightsViewResponse(names) {
-            return viewResponse(names.map((name, index) => ({
-                id: `flight-${index}`,
-                key: ['2026-04-01', name],
-                value: null
-            })));
-        }
 
         function pairingsCalls() {
             return global.fetch.getCalls()

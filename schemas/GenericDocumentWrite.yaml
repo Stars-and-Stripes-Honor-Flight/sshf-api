@@ -6,8 +6,9 @@ description: >
   typed routes. _id is required and must not refer to a design or system
   document. On update, _id must match the URL id and the type must match
   the stored document. Client-supplied _rev, _deleted, other underscore
-  fields, design-document fields, and audit metadata are ignored. Creation
-  metadata and history are preserved on update. updated_by and updated_at
+  fields, design-document fields, and audit metadata are ignored. Client history
+  arrays are never stored: a new document starts with empty history, and
+  creation metadata and history are preserved on update. updated_by and updated_at
   are set from the authenticated user. A new flight is stored with
   completed false. Update uses the revision currently stored in CouchDB.
 required:

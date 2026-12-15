@@ -55,7 +55,9 @@ function sendDocumentError(res, error, logLabel) {
  *       The body is validated with that type's model. The body `_id` is required
  *       and must not refer to a design or system document. Client-supplied
  *       `_rev`, `_deleted`, design-document fields, and audit metadata are not
- *       stored. Creation and update metadata are set from the authenticated user.
+ *       stored. Client history arrays are not stored; a new Guardian or Veteran
+ *       starts with empty history. Creation and update metadata are set from
+ *       the authenticated user.
  *       A new flight is stored with completed false.
  *     tags: [Documents]
  *     security:

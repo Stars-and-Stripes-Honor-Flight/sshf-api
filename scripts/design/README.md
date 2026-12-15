@@ -12,7 +12,7 @@ For `GET /recent-activity` paging and filters, deploy `--design basic` when any 
 
 For paging cleanup (issue #244), deploy the API that no longer queries the legacy phone prefilter view first (order is not critical). A dry run of `npm run deploy-design -- --design basic` should show only that one removed map. Apply off-hours with `--apply --env dev` (rebuilds the whole basic index of 23 views), wait for indexes to finish, smoke-test search and waitlist, then repeat on prd. Rolling the API back to before #241 requires that view to be present again.
 
-For `GET /flights` seat counts (issue #242), deploy `--design basic` (`flight_seat_counts` with `_count` reduce; rebuilds the whole basic index of 24 views, so schedule off-hours when possible), wait for indexes to finish, then deploy the API.
+For `GET /flights` seat counts (issue #242) and the `active_by_flight` person-type guard (`Veteran` / `Guardian` only), deploy `--design basic` (rebuilds the whole basic index of 24 views, so schedule off-hours when possible), wait for indexes to finish, then deploy the API.
 
 When removing lists from a live `_design/basic`, deploy the API that formats CSVs in Node first, then run `npm run deploy-design -- --apply`. Dropping list keys from the design doc does not rebuild view indexes.
 

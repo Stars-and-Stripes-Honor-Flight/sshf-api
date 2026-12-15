@@ -450,6 +450,7 @@ describe('Flight Assignments Route Handlers', () => {
                 ok: true,
                 json: async () => ({
                     _id: 'guard-1'.padEnd(32, '0'),
+                    type: 'Guardian',
                     flight: { id: 'SSHF-Nov2024' } // Same flight
                 })
             });
@@ -813,6 +814,7 @@ describe('Flight Assignments Route Handlers', () => {
                 ok: true,
                 json: async () => ({
                     _id: 'guard-1'.padEnd(32, '0'),
+                    type: 'Guardian',
                     flight: { id: 'None', history: [] },
                     metadata: {}
                 })
@@ -858,7 +860,7 @@ describe('Flight Assignments Route Handlers', () => {
             global.fetch.onCall(2).resolves({ ok: true, json: async () => ({ ok: true }) });
             global.fetch.onCall(3).resolves({
                 ok: true,
-                json: async () => ({ _id: 'guard-1'.padEnd(32, '0'), flight: { id: 'None', history: [] }, metadata: {} })
+                json: async () => ({ type: 'Guardian', _id: 'guard-1'.padEnd(32, '0'), flight: { id: 'None', history: [] }, metadata: {} })
             });
             global.fetch.onCall(4).resolves({
                 ok: false,
@@ -1097,7 +1099,7 @@ describe('Flight Assignments Route Handlers', () => {
             // Get guardian (for vet-1)
             global.fetch.onCall(3).resolves({
                 ok: true,
-                json: async () => ({ _id: guardianId, flight: { id: 'None', history: [] }, metadata: {} })
+                json: async () => ({ type: 'Guardian', _id: guardianId, flight: { id: 'None', history: [] }, metadata: {} })
             });
 
             // Save guardian
@@ -1145,6 +1147,7 @@ describe('Flight Assignments Route Handlers', () => {
                 ok: true,
                 json: async () => ({
                     _id: 'guard-1'.padEnd(32, '0'),
+                    type: 'Guardian',
                     flight: { id: 'None' }, // No history array
                     metadata: {}
                 })
@@ -1226,7 +1229,8 @@ describe('Flight Assignments Route Handlers', () => {
             global.fetch.onCall(3).resolves({
                 ok: true,
                 json: async () => ({
-                    _id: 'guard-1'.padEnd(32, '0')
+                    _id: 'guard-1'.padEnd(32, '0'),
+                    type: 'Guardian'
                     // No flight property at all, no metadata
                 })
             });
@@ -1284,6 +1288,7 @@ describe('Flight Assignments Route Handlers', () => {
                 status: 200,
                 json: async () => ({
                     _id: guardianId,
+                    type: 'Guardian',
                     _rev: '1-grd',
                     flight: { id: 'None', history: [] },
                     metadata: {}
@@ -1482,6 +1487,7 @@ describe('Flight Assignments Route Handlers', () => {
                 ok: true,
                 json: async () => ({
                     _id: 'guard-1'.padEnd(32, '0'),
+                    type: 'Guardian',
                     flight: { history: [] }, // flight exists but no id
                     metadata: {}
                 })
@@ -1658,6 +1664,7 @@ describe('Flight Assignments Route Handlers', () => {
                 ok: true,
                 json: async () => ({
                     _id: guardianId,
+                    type: 'Guardian',
                     flight: { id: 'None', history: [] },
                     metadata: {}
                 })
@@ -1671,6 +1678,7 @@ describe('Flight Assignments Route Handlers', () => {
                 ok: true,
                 json: async () => ({
                     _id: guardianId,
+                    type: 'Guardian',
                     _rev: '3-current',
                     flight: { id: 'SSHF-Nov2024', history: [] },
                     metadata: {}

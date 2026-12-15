@@ -111,7 +111,7 @@ View and list source for `_design/basic` is under `couchdb/design/basic/`. The r
 
 **Paging cleanup (API 2.2.0+, issue #244):** deploy the API build first (it no longer reads the removed legacy phone prefilter view, so deploy order is not critical). Run `npm run deploy-design -- --design basic` as a dry run; the diff should show only that one removed view. Apply off-hours with `--apply --env dev` (rebuilds the whole basic index of 23 views), wait for CouchDB indexes to finish building, smoke-test `GET /search` and `GET /waitlist`, then repeat with `--apply --env prd`. If the API is rolled back to a build from before #241, that view must exist again in `_design/basic`.
 
-**GET /flights seat counts (API 2.2.0+, issue #242):** apply the updated `basic` design (`flight_seat_counts` with `_count` reduce; rebuilds the whole basic index of 24 views, so prefer off-hours), wait for CouchDB indexes to finish building, then deploy the API build.
+**GET /flights seat counts (API 2.2.0+, issue #242) and `active_by_flight` person guard:** apply the updated `basic` design (`flight_seat_counts` with `_count` reduce, plus `active_by_flight` emitting `Veteran`/`Guardian` only; rebuilds the whole basic index of 24 views, so prefer off-hours), wait for CouchDB indexes to finish building, then deploy the API build.
 
 Reviewers with `applications:review` can call **`GET /review/applications/{id}/possible-matches`** to load scored duplicate candidates from the logistics and review databases. The handler queries at most **100 rows per view key** (last name and each phone); extra documents sharing that key are not retrieved. Set `MATCH_PROMPT_THRESHOLD` to control the minimum score (default 50).
 
