@@ -379,7 +379,7 @@ describe('Flights Route Handlers', () => {
                 await listFlights(req, res);
 
                 expect(global.fetch.calledTwice).to.equal(true);
-                const countUrl = new URL(global.fetch.secondCall.args[0]);
+                const countUrl = new URL(global.fetch.secondCall.args[0], 'http://localhost');
                 expect(countUrl.pathname).to.include('/_design/basic/_view/flight_seat_counts');
                 expect(countUrl.searchParams.get('reduce')).to.equal('true');
                 expect(countUrl.searchParams.get('group_level')).to.equal('2');
