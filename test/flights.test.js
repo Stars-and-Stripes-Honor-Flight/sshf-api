@@ -312,6 +312,269 @@ describe('Flights Route Handlers', () => {
             expect(res.status.calledWith(503)).to.be.true;
             expect(res.json.firstCall.args[0].error).to.include('Database session could not be established');
         });
+
+        describe('seat counts', () => {
+            function stubFlightsAndSeatCounts({ flightRows, countResponse }) {
+                global.fetch.callsFake(async (url) => {
+                    const href = String(url);
+                    if (href.includes('/_design/basic/_view/flights?')) {
+                        return {
+                            ok: true,
+                            json: async () => ({ rows: flightRows })
+                        };
+                    }
+                    if (href.includes('/_design/basic/_view/flight_seat_counts?')) {
+                        if (typeof countResponse === 'function') {
+                            return countResponse(href);
+                        }
+                        return countResponse;
+                    }
+                    throw new Error(`Unexpected fetch URL: ${href}`);
+                });
+            }
+
+            it('queries flight_seat_counts with reduce=true&group_level=2 and merges counts onto active and completed flights', async () => {
+                stubFlightsAndSeatCounts({
+                    flightRows: [
+                        {
+                            id: 'flight-active',
+                            key: ['2026-04-18', 'SSHF-Apr2026'],
+                            doc: {
+                                _id: 'flight-active',
+                                type: 'Flight',
+                                name: 'SSHF-Apr2026',
+                                flight_date: '2026-04-18',
+                                capacity: 180,
+                                completed: false
+                            }
+                        },
+                        {
+                            id: 'flight-past',
+                            key: ['2011-11-05', 'SSHF-Nov2011'],
+                            doc: {
+                                _id: 'flight-past',
+                                type: 'Flight',
+                                name: 'SSHF-Nov2011',
+                                flight_date: '2011-11-05',
+                                capacity: 448,
+                                completed: true
+                            }
+                        }
+                    ],
+                    countResponse: {
+                        ok: true,
+                        json: async () => ({
+                            rows: [
+                                { key: ['SSHF-Apr2026', 'veterans'], value: 82 },
+                                { key: ['SSHF-Apr2026', 'guardians'], value: 74 },
+                                { key: ['SSHF-Apr2026', 'crew'], value: 8 },
+                                { key: ['SSHF-Nov2011', 'veterans'], value: 190 },
+                                { key: ['SSHF-Nov2011', 'guardians'], value: 180 },
+                                { key: ['SSHF-Nov2011', 'crew'], value: 12 }
+                            ]
+                        })
+                    }
+                });
+
+                await listFlights(req, res);
+
+                expect(global.fetch.calledTwice).to.equal(true);
+                const countUrl = new URL(global.fetch.secondCall.args[0], 'http://localhost');
+                expect(countUrl.pathname).to.include('/_design/basic/_view/flight_seat_counts');
+                expect(countUrl.searchParams.get('reduce')).to.equal('true');
+                expect(countUrl.searchParams.get('group_level')).to.equal('2');
+
+                const response = res.json.firstCall.args[0];
+                expect(response).to.deep.equal([
+                    {
+                        _id: 'flight-active',
+                        name: 'SSHF-Apr2026',
+                        flight_date: '2026-04-18',
+                        capacity: 180,
+                        completed: false,
+                        veterans: 82,
+                        guardians: 74,
+                        crew: 8
+                    },
+                    {
+                        _id: 'flight-past',
+                        name: 'SSHF-Nov2011',
+                        flight_date: '2011-11-05',
+                        capacity: 448,
+                        completed: true,
+                        veterans: 190,
+                        guardians: 180,
+                        crew: 12
+                    }
+                ]);
+            });
+
+            it('zero-fills missing categories and flights with no seat count rows', async () => {
+                stubFlightsAndSeatCounts({
+                    flightRows: [
+                        {
+                            id: 'flight-partial',
+                            key: ['2026-05-01', 'SSHF-May2026'],
+                            doc: {
+                                _id: 'flight-partial',
+                                type: 'Flight',
+                                name: 'SSHF-May2026',
+                                flight_date: '2026-05-01',
+                                capacity: 180,
+                                completed: false
+                            }
+                        },
+                        {
+                            id: 'flight-empty',
+                            key: ['2026-06-01', 'SSHF-Jun2026'],
+                            doc: {
+                                _id: 'flight-empty',
+                                type: 'Flight',
+                                name: 'SSHF-Jun2026',
+                                flight_date: '2026-06-01',
+                                capacity: 180,
+                                completed: false
+                            }
+                        }
+                    ],
+                    countResponse: {
+                        ok: true,
+                        json: async () => ({
+                            rows: [
+                                { key: ['SSHF-May2026', 'veterans'], value: 15 }
+                            ]
+                        })
+                    }
+                });
+
+                await listFlights(req, res);
+
+                const response = res.json.firstCall.args[0];
+                expect(response[0]).to.include({ veterans: 15, guardians: 0, crew: 0 });
+                expect(response[1]).to.include({ veterans: 0, guardians: 0, crew: 0 });
+            });
+
+            it('keeps prefix-sharing flight names distinct and ignores counts for unlisted flights', async () => {
+                stubFlightsAndSeatCounts({
+                    flightRows: [
+                        {
+                            id: 'flight-a',
+                            key: ['2026-04-18', 'SSHF-Apr2026'],
+                            doc: {
+                                _id: 'flight-a',
+                                type: 'Flight',
+                                name: 'SSHF-Apr2026',
+                                flight_date: '2026-04-18',
+                                capacity: 180,
+                                completed: false
+                            }
+                        },
+                        {
+                            id: 'flight-b',
+                            key: ['2026-04-25', 'SSHF-Apr2026-B'],
+                            doc: {
+                                _id: 'flight-b',
+                                type: 'Flight',
+                                name: 'SSHF-Apr2026-B',
+                                flight_date: '2026-04-25',
+                                capacity: 180,
+                                completed: false
+                            }
+                        }
+                    ],
+                    countResponse: {
+                        ok: true,
+                        json: async () => ({
+                            rows: [
+                                { key: ['SSHF-Apr2026', 'veterans'], value: 40 },
+                                { key: ['SSHF-Apr2026-B', 'veterans'], value: 10 },
+                                { key: ['SSHF-Apr2026-B', 'crew'], value: 3 },
+                                { key: ['SSHF-Unknown', 'veterans'], value: 99 }
+                            ]
+                        })
+                    }
+                });
+
+                await listFlights(req, res);
+
+                const response = res.json.firstCall.args[0];
+                expect(response[0]).to.include({ name: 'SSHF-Apr2026', veterans: 40, guardians: 0, crew: 0 });
+                expect(response[1]).to.include({ name: 'SSHF-Apr2026-B', veterans: 10, guardians: 0, crew: 3 });
+            });
+
+            it('does not query flight_seat_counts when there are no flights', async () => {
+                stubFlightsAndSeatCounts({
+                    flightRows: [],
+                    countResponse: {
+                        ok: true,
+                        json: async () => ({ rows: [] })
+                    }
+                });
+
+                await listFlights(req, res);
+
+                expect(global.fetch.calledOnce).to.equal(true);
+                expect(res.json.firstCall.args[0]).to.deep.equal([]);
+            });
+
+            it('returns 500 without leaking raw CouchDB reason when flight_seat_counts fails', async () => {
+                stubFlightsAndSeatCounts({
+                    flightRows: [
+                        {
+                            id: 'flight-1',
+                            key: ['2026-04-18', 'SSHF-Apr2026'],
+                            doc: {
+                                _id: 'flight-1',
+                                type: 'Flight',
+                                name: 'SSHF-Apr2026',
+                                flight_date: '2026-04-18',
+                                capacity: 180,
+                                completed: false
+                            }
+                        }
+                    ],
+                    countResponse: {
+                        ok: false,
+                        status: 500,
+                        json: async () => ({ error: 'view_error', reason: 'secret couchdb details' })
+                    }
+                });
+
+                await listFlights(req, res);
+
+                expect(res.status.calledWith(500)).to.equal(true);
+                expect(res.json.firstCall.args[0].error).to.equal('Failed to retrieve flight seat counts');
+                expect(res.json.firstCall.args[0].error).to.not.include('secret couchdb details');
+            });
+
+            it('returns 503 when flight_seat_counts fails with DatabaseSessionError', async () => {
+                stubFlightsAndSeatCounts({
+                    flightRows: [
+                        {
+                            id: 'flight-1',
+                            key: ['2026-04-18', 'SSHF-Apr2026'],
+                            doc: {
+                                _id: 'flight-1',
+                                type: 'Flight',
+                                name: 'SSHF-Apr2026',
+                                flight_date: '2026-04-18',
+                                capacity: 180,
+                                completed: false
+                            }
+                        }
+                    ],
+                    countResponse: {
+                        ok: false,
+                        status: 401
+                    }
+                });
+
+                await listFlights(req, res);
+
+                expect(res.status.calledWith(503)).to.equal(true);
+                expect(res.json.firstCall.args[0].error).to.include('Database session could not be established');
+            });
+        });
     });
 
     describe('createFlight', () => {
@@ -964,7 +1227,7 @@ describe('Flights Route Handlers', () => {
 
             const flight = res.json.firstCall.args[0][0];
             expect(flight).to.not.have.property('stops');
-            expect(flight).to.have.keys('_id', 'name', 'flight_date', 'capacity', 'completed');
+            expect(flight).to.have.keys('_id', 'name', 'flight_date', 'capacity', 'completed', 'veterans', 'guardians', 'crew');
         });
 
         it('keeps not-found responses at 404 when the request mentions stops', async () => {

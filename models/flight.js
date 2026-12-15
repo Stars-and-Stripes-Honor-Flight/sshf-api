@@ -175,3 +175,46 @@ export class Flight {
     }
 }
 
+const SEAT_COUNT_CATEGORIES = new Set(['veterans', 'guardians', 'crew']);
+
+/**
+ * Fold grouped reduce rows (`[flightName, category] -> count`) from the
+ * `flight_seat_counts` view into per-flight `{ veterans, guardians, crew }` totals.
+ *
+ * @param {Array<{ key?: unknown, value?: unknown }>} rows
+ * @returns {Map<string, { veterans: number, guardians: number, crew: number }>}
+ */
+export function foldFlightSeatCounts(rows) {
+    const countsByFlight = new Map();
+    if (!Array.isArray(rows)) {
+        return countsByFlight;
+    }
+
+    for (const row of rows) {
+        const key = row?.key;
+        const value = row?.value;
+        if (!Array.isArray(key) || key.length !== 2) {
+            continue;
+        }
+        const [flightName, category] = key;
+        if (typeof flightName !== 'string' || flightName.length === 0) {
+            continue;
+        }
+        if (!SEAT_COUNT_CATEGORIES.has(category)) {
+            continue;
+        }
+        if (typeof value !== 'number' || !Number.isFinite(value)) {
+            continue;
+        }
+
+        let entry = countsByFlight.get(flightName);
+        if (!entry) {
+            entry = { veterans: 0, guardians: 0, crew: 0 };
+            countsByFlight.set(flightName, entry);
+        }
+        entry[category] += value;
+    }
+
+    return countsByFlight;
+}
+

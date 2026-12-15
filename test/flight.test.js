@@ -1,5 +1,6 @@
 import { expect } from 'chai';
-import { Flight } from '../models/flight.js';
+import * as flightModule from '../models/flight.js';
+const { Flight } = flightModule;
 
 describe('Flight Model', () => {
     let baseSampleData;
@@ -376,6 +377,77 @@ describe('Flight Model', () => {
         it('still validates a flight that was valid before stops existed', () => {
             const flight = new Flight(baseSampleData);
             expect(() => flight.validate()).to.not.throw();
+        });
+    });
+
+    describe('foldFlightSeatCounts', () => {
+        function requireFoldFlightSeatCounts() {
+            expect(flightModule.foldFlightSeatCounts).to.be.a('function');
+            return flightModule.foldFlightSeatCounts;
+        }
+
+        it('returns an empty Map for empty, null, or undefined rows', () => {
+            const foldFlightSeatCounts = requireFoldFlightSeatCounts();
+            for (const input of [[], null, undefined]) {
+                const result = foldFlightSeatCounts(input);
+                expect(result).to.be.instanceOf(Map);
+                expect(result.size).to.equal(0);
+            }
+        });
+
+        it('aggregates [flightName, category] reduce rows, zero-filling missing categories and keeping prefix-sharing names distinct', () => {
+            const foldFlightSeatCounts = requireFoldFlightSeatCounts();
+            const result = foldFlightSeatCounts([
+                { key: ['SSHF-Apr2026', 'veterans'], value: 82 },
+                { key: ['SSHF-Apr2026', 'guardians'], value: 74 },
+                { key: ['SSHF-Apr2026', 'crew'], value: 8 },
+                { key: ['SSHF-Apr2026-B', 'veterans'], value: 12 },
+                { key: ['SSHF-Nov2011', 'crew'], value: 4 }
+            ]);
+
+            expect(result).to.be.instanceOf(Map);
+            expect(result.get('SSHF-Apr2026')).to.deep.equal({
+                veterans: 82,
+                guardians: 74,
+                crew: 8
+            });
+            expect(result.get('SSHF-Apr2026-B')).to.deep.equal({
+                veterans: 12,
+                guardians: 0,
+                crew: 0
+            });
+            expect(result.get('SSHF-Nov2011')).to.deep.equal({
+                veterans: 0,
+                guardians: 0,
+                crew: 4
+            });
+            expect(result.size).to.equal(3);
+        });
+
+        it('ignores malformed rows without throwing', () => {
+            const foldFlightSeatCounts = requireFoldFlightSeatCounts();
+            const result = foldFlightSeatCounts([
+                null,
+                undefined,
+                {},
+                { key: 'SSHF-Apr2026', value: 5 },
+                { key: ['SSHF-Apr2026'], value: 5 },
+                { key: ['SSHF-Apr2026', 'veterans', 'extra'], value: 5 },
+                { key: ['', 'veterans'], value: 5 },
+                { key: [123, 'veterans'], value: 5 },
+                { key: ['SSHF-Apr2026', 'other'], value: 5 },
+                { key: ['SSHF-Apr2026', 'veterans'], value: '5' },
+                { key: ['SSHF-Apr2026', 'guardians'], value: Number.NaN },
+                { key: ['SSHF-Apr2026', 'crew'], value: Number.POSITIVE_INFINITY },
+                { key: ['SSHF-Apr2026', 'veterans'], value: 3 }
+            ]);
+
+            expect(result.size).to.equal(1);
+            expect(result.get('SSHF-Apr2026')).to.deep.equal({
+                veterans: 3,
+                guardians: 0,
+                crew: 0
+            });
         });
     });
 });

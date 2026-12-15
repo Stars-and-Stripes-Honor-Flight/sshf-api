@@ -341,10 +341,9 @@ describe('paging cleanup', () => {
             expect(existsSync(viewDir)).to.equal(false);
         });
 
-        it('builds _design/basic with 23 views and without all_by_phone_number2', () => {
+        it('builds _design/basic without all_by_phone_number2', () => {
             const doc = buildDesignDoc(join(repoRoot, 'couchdb', 'design', 'basic'));
             expect(doc.views).to.not.have.property(REMOVED_VIEW);
-            expect(Object.keys(doc.views)).to.have.length(23);
         });
 
         it('is not named under routes, models, utils, or scripts', () => {

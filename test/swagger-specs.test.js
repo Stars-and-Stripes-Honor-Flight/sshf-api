@@ -829,4 +829,52 @@ describe('OpenAPI spec generation', () => {
             expect(split.properties.GuardianApp.minimum).to.equal(0);
         }
     });
+
+    it('documents veterans, guardians, and crew seat counts on GET /flights', () => {
+        expect(specs.info.version).to.equal('2.2.0');
+
+        const operation = specs.paths['/flights']?.get;
+        expect(operation, 'missing GET /flights').to.be.an('object');
+        expect(operation['x-required-permission']).to.equal('records:read');
+        expect(operation.security).to.deep.equal([{ GoogleAuth: [] }]);
+
+        const content = operation.responses?.['200']?.content?.['application/json'];
+        expect(content, 'GET /flights 200 application/json').to.be.an('object');
+        const schema = content.schema;
+        expect(schema.type).to.equal('array');
+        const items = schema.items;
+        expect(items.type).to.equal('object');
+        expect(items.required).to.include.members([
+            '_id',
+            'name',
+            'flight_date',
+            'capacity',
+            'completed',
+            'veterans',
+            'guardians',
+            'crew'
+        ]);
+        expect(items.properties).to.not.have.property('stops');
+
+        for (const field of ['veterans', 'guardians', 'crew']) {
+            expect(items.properties[field], `GET /flights item.${field}`).to.deep.include({
+                type: 'integer',
+                minimum: 0
+            });
+        }
+
+        const described = [
+            operation.description,
+            items.properties.veterans?.description,
+            items.properties.guardians?.description,
+            items.properties.crew?.description
+        ].filter(Boolean).join(' ');
+        expect(described).to.match(/crew_position/);
+        expect(described).to.match(/nofly/i);
+
+        expect(content.example).to.be.an('array').with.lengthOf.at.least(1);
+        for (const field of ['veterans', 'guardians', 'crew']) {
+            expect(Number.isInteger(content.example[0][field]), `example[0].${field}`).to.equal(true);
+        }
+    });
 });

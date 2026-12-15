@@ -55,6 +55,7 @@ const REQUIRED_VIEWS = [
     'all_by_type_and_name',
     'flight_assignment',
     'flight_pairings',
+    'flight_seat_counts',
     'flights',
     'match_by_last_name',
     'match_by_phone',
