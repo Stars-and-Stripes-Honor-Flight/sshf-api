@@ -424,6 +424,20 @@ export class Veteran {
         }
     }
 
+    // New documents never keep client-supplied creation metadata
+    prepareForCreate(user) {
+        this.metadata.created_at = '';
+        this.metadata.created_by = '';
+        this.prepareForSave(user);
+    }
+
+    // History lines are written only by the server; a new record starts with none.
+    resetHistory() {
+        this.flight.history = [];
+        this.guardian.history = [];
+        this.call.history = [];
+    }
+
     /**
      * Updates history arrays when tracked properties change.
      * 

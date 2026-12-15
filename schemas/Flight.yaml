@@ -49,6 +49,8 @@ properties:
           type: string
   metadata:
     type: object
+    readOnly: true
+    description: 'Set by the server from the signed-in user and clock; client values are ignored'
     properties:
       created_at:
         type: string

@@ -154,6 +154,9 @@ export function buildLogisticsDocument(body, { urlId, user, currentDoc } = {}) {
         record.metadata.created_at = '';
         record.metadata.created_by = '';
         record._rev = '';
+        if (typeof record.resetHistory === 'function') {
+            record.resetHistory();
+        }
         if (record.type === 'Flight') {
             record.completed = false;
         }

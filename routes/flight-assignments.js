@@ -60,11 +60,21 @@ function putDocument(req, url, doc) {
     });
 }
 
+const RECORD_CHANGED = Symbol('record changed');
+
+function isRecord(doc, id, type) {
+    return doc?._id === id && doc?.type === type;
+}
+
 /**
  * PUT a document. On 409, re-read the current revision, reapply mutate, and retry once.
+ * The re-read document must still be the record that was checked before the first
+ * PUT (same _id and type); otherwise nothing is written and RECORD_CHANGED is returned.
  * mutate returns false when the re-read document is already assigned to the flight.
  */
 async function putWithConflictRetry(req, url, doc, mutate) {
+    const boundId = doc._id;
+    const boundType = doc.type;
     const response = await putDocument(req, url, doc);
     if (response.ok || response.status !== 409) {
         return response;
@@ -76,6 +86,9 @@ async function putWithConflictRetry(req, url, doc, mutate) {
     }
 
     const current = await currentResponse.json();
+    if (!isRecord(current, boundId, boundType)) {
+        return RECORD_CHANGED;
+    }
     if (mutate(current) === false) {
         return { ok: true, status: 200, json: async () => ({ ok: true }) };
     }
@@ -213,6 +226,10 @@ export async function getFlightAssignments(req, res) {
  *         then all other conflicts by application date. When a veteran in a
  *         group is selected, all group members are added regardless of tier.
  *       - Veterans with paired guardians have their guardian added automatically
+ *         when the paired id loads a document of type Guardian. Any other
+ *         document is left unchanged and listed in skipped; skips alone do
+ *         not change the status code. If a conflict retry re-reads a
+ *         different record (another _id or type), it is not saved either.
  *       - Flight history entries are recorded for each assignment
  *       
  *       Each veteran is saved, then each paired guardian. A CouchDB 409 is
@@ -436,7 +453,14 @@ export async function addVeteransToFlight(req, res) {
                     assignVeteranToFlight(current, flightName, userName, timestamp);
                 });
 
-                if (saveVetResponse.ok) {
+                if (saveVetResponse === RECORD_CHANGED) {
+                    result.addFailure({
+                        id: vetDoc._id,
+                        type: 'veteran',
+                        status: 409,
+                        error: `Document ${vetDoc._id} is no longer a veteran record`
+                    });
+                } else if (saveVetResponse.ok) {
                     result.incrementVeterans(vetDoc._id);
 
                     // Check if veteran has a guardian that needs to be added
@@ -460,6 +484,14 @@ export async function addVeteransToFlight(req, res) {
 
                             if (guardianResponse.ok) {
                                 const guardianDoc = await guardianResponse.json();
+                                if (!isRecord(guardianDoc, guardianId, 'Guardian')) {
+                                    result.addSkipped({
+                                        id: guardianId,
+                                        type: 'guardian',
+                                        reason: `Document ${guardianId} is not a guardian record`
+                                    });
+                                    continue;
+                                }
                                 const changed = assignGuardianToFlight(guardianDoc, flightName, userName, timestamp);
 
                                 // Only update if guardian is not already on this flight
@@ -471,7 +503,13 @@ export async function addVeteransToFlight(req, res) {
                                         (current) => assignGuardianToFlight(current, flightName, userName, timestamp)
                                     );
 
-                                    if (saveGrdResponse.ok) {
+                                    if (saveGrdResponse === RECORD_CHANGED) {
+                                        result.addSkipped({
+                                            id: guardianId,
+                                            type: 'guardian',
+                                            reason: `Document ${guardianId} is no longer a guardian record`
+                                        });
+                                    } else if (saveGrdResponse.ok) {
                                         result.incrementGuardians(guardianId);
                                     } else {
                                         const saveGrdData = await saveGrdResponse.json();

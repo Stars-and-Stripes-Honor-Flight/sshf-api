@@ -174,4 +174,22 @@ AddVeteransResult:
       items:
         type: string
       description: Error messages for documents that failed to save, in the same order as failed
+    skipped:
+      type: array
+      description: |
+        Paired ids that were left unchanged because the stored document is not
+        a guardian record. Present only when at least one pairing was skipped.
+      items:
+        type: object
+        properties:
+          id:
+            type: string
+            description: Paired document id that was not saved
+          type:
+            type: string
+            enum: [veteran, guardian]
+            description: The pairing role the id was expected to fill
+          reason:
+            type: string
+            description: Why the pairing was skipped
 
