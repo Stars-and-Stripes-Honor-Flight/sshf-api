@@ -1,4 +1,4 @@
-import { Flight } from '../models/flight.js';
+import { Flight, foldFlightSeatCounts } from '../models/flight.js';
 import { dbFetch, DatabaseSessionError, stableDatabaseError } from '../utils/db.js';
 import { buildCouchDocumentUrl, buildCouchDocumentUrlOrRespond } from '../utils/document_id.js';
 
@@ -12,8 +12,11 @@ const dbBase = `${dbUrl}/${dbName}`;
  *   get:
  *     summary: Retrieve a list of all flights
  *     description: |
- *       Retrieves all flights from the database using the CouchDB "Flights" view.
- *       Returns an array of flight objects containing name, flight_date, capacity, and completed fields.
+ *       Retrieves all flights from the database using the CouchDB "flights" view and
+ *       merges per-flight seat counts (`veterans`, `guardians`, `crew`) from the grouped
+ *       `flight_seat_counts` reduce view. Includes `nofly` people on each flight;
+ *       guardians with a non-empty `crew.crew_position` count under `crew`, and all
+ *       other guardians count under `guardians`.
  *     tags: [Flights]
  *     security:
  *       - GoogleAuth: []
@@ -27,6 +30,15 @@ const dbBase = `${dbUrl}/${dbName}`;
  *               type: array
  *               items:
  *                 type: object
+ *                 required:
+ *                   - _id
+ *                   - name
+ *                   - flight_date
+ *                   - capacity
+ *                   - completed
+ *                   - veterans
+ *                   - guardians
+ *                   - crew
  *                 properties:
  *                   _id:
  *                     type: string
@@ -44,12 +56,27 @@ const dbBase = `${dbUrl}/${dbName}`;
  *                   completed:
  *                     type: boolean
  *                     description: Whether the flight is completed
+ *                   veterans:
+ *                     type: integer
+ *                     minimum: 0
+ *                     description: Count of Veteran documents assigned to this flight (includes nofly)
+ *                   guardians:
+ *                     type: integer
+ *                     minimum: 0
+ *                     description: Count of Guardian documents on this flight without a non-empty crew.crew_position (includes nofly)
+ *                   crew:
+ *                     type: integer
+ *                     minimum: 0
+ *                     description: Count of Guardian documents on this flight with a non-empty crew.crew_position (includes nofly)
  *             example:
  *               - _id: "422fc05d0401190a7a13ad7ffde62d3c"
  *                 name: "SSHF-Nov2011"
  *                 flight_date: "2011-11-05"
  *                 capacity: 448
  *                 completed: true
+ *                 veterans: 82
+ *                 guardians: 74
+ *                 crew: 8
  *       401:
  *         description: Unauthorized
  *       403:
@@ -89,10 +116,11 @@ export async function listFlights(req, res) {
         }
 
         const data = await response.json();
-        
+        const rows = Array.isArray(data?.rows) ? data.rows : [];
+
         // Extract flight documents from view results
         // CouchDB view returns rows with id, key, value/doc
-        const flights = data.rows.map(row => {
+        const flights = rows.map(row => {
             // With include_docs=true, the document is in row.doc
             // Fallback to row.value if doc is not available
             const flightDoc = row.doc || row.value || {};
@@ -105,7 +133,39 @@ export async function listFlights(req, res) {
             };
         });
 
-        res.json(flights);
+        if (flights.length === 0) {
+            return res.json([]);
+        }
+
+        const countsUrl = `${dbUrl}/${dbName}/_design/basic/_view/flight_seat_counts?reduce=true&group_level=2`;
+        const countsResponse = await dbFetch(req, countsUrl, {
+            headers: {
+                'Content-Type': 'application/json'
+            }
+        });
+
+        if (!countsResponse.ok) {
+            let countsError = {};
+            try {
+                countsError = await countsResponse.json();
+            } catch {
+                countsError = {};
+            }
+            throw new Error(stableDatabaseError('Failed to retrieve flight seat counts', countsError, countsResponse.status));
+        }
+
+        const countsData = await countsResponse.json();
+        const countsByFlight = foldFlightSeatCounts(countsData?.rows);
+
+        res.json(flights.map(flight => {
+            const counts = countsByFlight.get(flight.name);
+            return {
+                ...flight,
+                veterans: counts?.veterans ?? 0,
+                guardians: counts?.guardians ?? 0,
+                crew: counts?.crew ?? 0
+            };
+        }));
     } catch (error) {
         if (error instanceof DatabaseSessionError) {
             console.error('Database session error:', error.message);
