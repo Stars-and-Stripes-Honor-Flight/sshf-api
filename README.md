@@ -104,8 +104,6 @@ The server starts at `http://localhost:8080`.
 npm test
 ```
 
-Parity comparer and deny-list tests are included in `npm test`. They do not contact CouchDB.
-
 ### CouchDB design documents (`_design/basic`, `_design/hf-app-review`)
 
 View and list source for `_design/basic` is under `couchdb/design/basic/`. The review applications view (`new_apps`) is under `couchdb/design/hf-app-review/`. Duplicate matching for review applications uses the additive `match_by_last_name` and `match_by_phone` views in both design documents. Deploy with `npm run deploy-design` (dry run by default, `basic`). Use `--design hf-app-review` for the review database (`DEV_REVIEW_DB_NAME` / `PRD_REVIEW_DB_NAME`). Use `--apply --env dev` or `--apply --env prd` to write; see `scripts/design/README.md`. **Changing a view rebuilds its index** in CouchDB after deploy.
@@ -123,38 +121,6 @@ View and list source for `_design/basic` is under `couchdb/design/basic/`. The r
 **GET /flights seat counts (API 2.2.0+, issue #242) and `active_by_flight` person guard:** apply the updated `basic` design (`flight_seat_counts` with `_count` reduce, plus `active_by_flight` emitting `Veteran`/`Guardian` only; rebuilds the whole basic index of 24 views, so prefer off-hours), wait for CouchDB indexes to finish building, then deploy the API build.
 
 Reviewers with `applications:review` can call **`GET /review/applications/{id}/possible-matches`** to load scored duplicate candidates from the logistics and review databases. The handler queries at most **100 rows per view key** (last name and each phone); extra documents sharing that key are not retrieved. Set `MATCH_PROMPT_THRESHOLD` to control the minimum score (default 50).
-
-### Data parity harness (optional, live databases)
-
-Compares write-path results between hf-basic on living `test` and the new API on the sshf-db-prd copy. Never points at production `hf`. Not part of default CI. The `parity` and `parity:align` scripts load `.env` from the repo root the same way the API does.
-
-```bash
-# Optional one-shot align (dry-run first). Overwrites the sshf-db-prd copy only.
-npm run parity:align
-npm run parity:align -- --apply
-
-# Operation-layer scenarios. Pass unused people; do not re-replicate between runs.
-npm run parity -- 00-empty-clone
-npm run parity -- 01-edit-vet-note --veteran <id>
-npm run parity -- 02-pair-guardian --veteran <id> --guardian <id>
-
-# Compare two full Couch documents that may have different _ids (manual dual-entry).
-# Legacy id is living test; modern id is the sshf-db-prd copy the API writes.
-npm run parity:docs -- --legacy <oldId> --modern <newId>
-```
-
-| Variable | Description |
-| --- | --- |
-| `PARITY_LEGACY_DB_URL` | Full URL of living `test` (hf-basic), e.g. `https://db.starsandstripeshonorflight.org/test` |
-| `PARITY_LEGACY_DB_USER` / `PARITY_LEGACY_DB_PASS` | CouchDB basic-auth for the **old** host. Required for `--apply` and live scenarios. Not `DB_USER`. |
-| `PARITY_MODERN_DB_URL` | Full URL of the sshf-db-prd copy |
-| `PARITY_MODERN_DB_USER` / `PARITY_MODERN_DB_PASS` | Optional override for the **new** copy. Defaults to `DB_USER` / `DB_PASS` |
-| `PARITY_API_URL` | Base URL of an API whose `DB_NAME` is that copy (local process or `sshf-api-prd`, never `sshf-api-dev`) |
-| `PARITY_API_TOKEN` | Bearer token for that API |
-| `PARITY_USER_NAME` | Actor string written into history on both adapters |
-| `PARITY_SOURCE_URL` / `PARITY_TARGET_URL` | Align-only; source is living `test`, target is the sshf-db-prd copy |
-
-`parity:docs` compares **raw Couch JSON** from the two databases (the same documents the API stored), not `GET /veterans/:id` response shapes. `_id` and pairing foreign keys are listed as expected id references. `ok` is field-data only; history is reported separately as `historyMatch` because independently entered docs almost never share Evently history strings.
 
 ### Test Coverage
 

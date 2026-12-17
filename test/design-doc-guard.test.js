@@ -121,7 +121,7 @@ function discoverDesignReferences() {
     views.add(new UnpairedVeteranRequest({ paired: false }).getViewName());
 
     const files = [];
-    for (const relative of ['routes', join('scripts', 'parity')]) {
+    for (const relative of ['routes']) {
         walkSource(join(repoRoot, relative), files);
     }
     for (const file of files) {
@@ -279,7 +279,7 @@ function couchappTrim(text) {
 function designViewReferences() {
     const byDesign = new Map();
     const files = [];
-    for (const relative of ['routes', join('scripts', 'parity')]) {
+    for (const relative of ['routes']) {
         walkSource(join(repoRoot, relative), files);
     }
     for (const file of files) {
