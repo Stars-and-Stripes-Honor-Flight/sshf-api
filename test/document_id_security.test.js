@@ -73,8 +73,8 @@ describe('document id security in route handlers', () => {
         expect(global.fetch.calledOnce).to.be.true;
         const calledUrl = global.fetch.firstCall.args[0];
         const encodedId = encodeURIComponent(id);
-        // Route modules capture DB_URL/DB_NAME at import. The full suite loads
-        // .env later (parity scripts), so only the document segment is stable.
+        // Route modules capture DB_URL/DB_NAME at import. The full suite may load
+        // .env later, so only the document segment is stable.
         expect(calledUrl.slice(calledUrl.lastIndexOf('/') + 1)).to.equal(encodedId);
         expect(calledUrl).to.not.include(id);
     });
