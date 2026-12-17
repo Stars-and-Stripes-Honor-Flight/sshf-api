@@ -74,8 +74,8 @@ Required environment variables:
 | `RATE_LIMIT_DISABLED` | Local only: when exactly `true` and not on Cloud Run, disables all limiters for development |
 | `AI_SEARCH_INTERPRET_ENABLED` | Set to `true` to enable `POST /search/interpret` and advertise `features.interpret` on `GET /search/catalog` (default `false`) |
 | `VERTEX_PROJECT_ID` | GCP project ID used for Vertex AI Gemini calls (falls back to `GOOGLE_CLOUD_PROJECT` / ADC project) |
-| `VERTEX_LOCATION` | Regional Vertex AI location (default `us-central1`) |
-| `VERTEX_MODEL` | Vertex AI Gemini model name (default `gemini-2.5-flash`) |
+| `VERTEX_LOCATION` | Vertex AI location (`global` default, or regional e.g. `us-central1`) |
+| `VERTEX_MODEL` | Vertex AI Gemini model name (default `gemini-3.1-flash-lite`) |
 | `VERTEX_TIMEOUT_MS` | Vertex AI request timeout in ms (default `15000`) |
 | `RATE_LIMIT_AI_MAX` | Max AI requests per signed-in user per window (default `15`) |
 | `RATE_LIMIT_AI_WINDOW_MS` | Per-user AI rate limit window in ms (default `60000`) |

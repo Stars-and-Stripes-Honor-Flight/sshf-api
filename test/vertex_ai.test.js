@@ -2,8 +2,8 @@
  * Vertex AI REST client & compact catalog prompt contract (issue #174).
  *
  * utils/vertex_ai.js exports:
- * - DEFAULT_VERTEX_LOCATION ('us-central1')
- * - DEFAULT_VERTEX_MODEL ('gemini-2.5-flash')
+ * - DEFAULT_VERTEX_LOCATION ('global')
+ * - DEFAULT_VERTEX_MODEL ('gemini-3.1-flash-lite')
  * - VertexAiError
  * - buildCompactCatalogPrompt(catalog?)
  * - INTERPRET_RESPONSE_SCHEMA
@@ -22,8 +22,8 @@ async function loadVertexAi() {
     } catch (error) {
         expect.fail(`utils/vertex_ai.js is not implemented (${error.message})`);
     }
-    expect(mod.DEFAULT_VERTEX_LOCATION, 'DEFAULT_VERTEX_LOCATION').to.equal('us-central1');
-    expect(mod.DEFAULT_VERTEX_MODEL, 'DEFAULT_VERTEX_MODEL').to.equal('gemini-2.5-flash');
+    expect(mod.DEFAULT_VERTEX_LOCATION, 'DEFAULT_VERTEX_LOCATION').to.equal('global');
+    expect(mod.DEFAULT_VERTEX_MODEL, 'DEFAULT_VERTEX_MODEL').to.equal('gemini-3.1-flash-lite');
     expect(mod.VertexAiError, 'VertexAiError').to.be.a('function');
     expect(mod.buildCompactCatalogPrompt, 'buildCompactCatalogPrompt').to.be.a('function');
     expect(mod.INTERPRET_RESPONSE_SCHEMA, 'INTERPRET_RESPONSE_SCHEMA').to.be.an('object');
@@ -169,6 +169,50 @@ describe('Vertex AI client utility', () => {
         });
         expect(result.model).to.equal('gemini-2.5-flash');
         expect(result.location).to.equal('us-central1');
+    });
+
+    it('uses the global aiplatform.googleapis.com host with default location and model', async () => {
+        const { generateVertexJson, INTERPRET_RESPONSE_SCHEMA } = await loadVertexAi();
+        const fetchStub = sinon.stub().resolves({
+            ok: true,
+            status: 200,
+            json: async () => ({
+                candidates: [
+                    {
+                        content: {
+                            parts: [
+                                {
+                                    text: JSON.stringify({
+                                        types: ['Veteran'],
+                                        text: '',
+                                        conditions: [],
+                                        explanation: 'All veterans.',
+                                        unsupported: []
+                                    })
+                                }
+                            ]
+                        }
+                    }
+                ]
+            })
+        });
+
+        const result = await generateVertexJson({
+            projectId: 'sshf-api-dev',
+            env: {},
+            systemInstruction: 'System prompt',
+            userText: 'all veterans',
+            responseSchema: INTERPRET_RESPONSE_SCHEMA,
+            getAccessToken: async () => 'adc-test-token',
+            fetch: fetchStub
+        });
+
+        expect(fetchStub.calledOnce).to.equal(true);
+        expect(fetchStub.firstCall.args[0]).to.equal(
+            'https://aiplatform.googleapis.com/v1/projects/sshf-api-dev/locations/global/publishers/google/models/gemini-3.1-flash-lite:generateContent'
+        );
+        expect(result.location).to.equal('global');
+        expect(result.model).to.equal('gemini-3.1-flash-lite');
     });
 
     it('maps missing config, upstream errors, timeouts, and malformed JSON to VertexAiError codes', async () => {

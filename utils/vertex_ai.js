@@ -1,8 +1,8 @@
 import { GoogleAuth } from 'google-auth-library';
 import { buildSearchCatalog } from '../models/search_catalog.js';
 
-export const DEFAULT_VERTEX_LOCATION = 'us-central1';
-export const DEFAULT_VERTEX_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_VERTEX_LOCATION = 'global';
+export const DEFAULT_VERTEX_MODEL = 'gemini-3.1-flash-lite';
 export const DEFAULT_VERTEX_TIMEOUT_MS = 15000;
 
 const CLOUD_PLATFORM_SCOPE = 'https://www.googleapis.com/auth/cloud-platform';
