@@ -112,6 +112,10 @@ export function createPostSearchInterpret(deps = {}) {
                 return res.status(422).json({ error: error.message, dropped });
             }
 
+            if (error instanceof VertexAiError) {
+                console.error('Vertex AI error:', error.code, error.status ?? '');
+            }
+
             if (
                 error?.code === 'INVALID_MODEL_OUTPUT'
                 || (error instanceof VertexAiError && error.code === 'INVALID_RESPONSE')

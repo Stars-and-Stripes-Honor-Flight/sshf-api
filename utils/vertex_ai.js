@@ -255,7 +255,10 @@ export async function generateVertexJson(options = {}) {
         throw new VertexAiError('Vertex AI access token is unavailable', 'UNAVAILABLE');
     }
 
-    const url = `https://${encodeURIComponent(location)}-aiplatform.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/locations/${encodeURIComponent(location)}/publishers/google/models/${encodeURIComponent(model)}:generateContent`;
+    const host = location === 'global'
+        ? 'aiplatform.googleapis.com'
+        : `${encodeURIComponent(location)}-aiplatform.googleapis.com`;
+    const url = `https://${host}/v1/projects/${encodeURIComponent(projectId)}/locations/${encodeURIComponent(location)}/publishers/google/models/${encodeURIComponent(model)}:generateContent`;
 
     const generationConfig = {
         responseMimeType: 'application/json',
