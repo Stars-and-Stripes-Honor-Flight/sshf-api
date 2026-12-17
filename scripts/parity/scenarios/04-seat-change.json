@@ -1,8 +1,0 @@
-{
-  "id": "04-seat-change",
-  "operation": "changeSeat",
-  "legacyScreen": "hf-basic flightdetail changeSeat",
-  "args": {
-    "seat": "99Z"
-  }
-}

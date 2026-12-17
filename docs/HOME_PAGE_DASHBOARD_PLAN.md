@@ -182,10 +182,8 @@ Seated is that same test on `doc.flight.seat`.
 Mail received is veterans only: `doc.mail_call.received === true`.
 The string `"true"`, `"TRUE"`, `false`, `1`, `""`, `null`, and a
 missing `mail_call` do not count. The legacy writer stores a boolean.
-The form posts `"true"`, and the mapping assigns
-`(f.mc_received === "true")`, then checks
-`doc.mail_call.received === true`
-([docs/Previous_App/Veteran_Data_Update_Create_Mapping.js](../docs/Previous_App/Veteran_Data_Update_Create_Mapping.js)).
+The form posts `"true"`, and the legacy writer assigns
+`(f.mc_received === "true")`, then checks `doc.mail_call.received === true`.
 The sample veteran document stores `true`. A new `mail_call` starts as
 `""`. `schemas/Veteran.yaml` types the field as a string and calls it a
 date. The writer and the sample store a boolean, so the dashboard

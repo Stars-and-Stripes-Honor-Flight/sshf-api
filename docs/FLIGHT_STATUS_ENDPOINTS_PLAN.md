@@ -78,7 +78,7 @@ Only `Veteran` and `Guardian` documents carry a `flight` object. The legacy
 | Field | Type and values | Evidence |
 |---|---|---|
 | `type` | `"Veteran"` or `"Guardian"` | [models/veteran.js:222-224](../models/veteran.js#L222-L224), [models/guardian.js:8](../models/guardian.js#L8) |
-| `flight.id` | **The flight's `name`**, not its document `_id`. `"None"` when the person is not assigned | Defaults in [models/veteran.js:35](../models/veteran.js#L35) and [models/guardian.js:29](../models/guardian.js#L29). Assignment writes `vetDoc.flight.id = flightName` ([routes/flight-assignments.js:13](../routes/flight-assignments.js#L13), [:35](../routes/flight-assignments.js#L35)). Sample data has `"id": "SSHF-Nov2024"` ([Veteran_Data_Example.json:13](Previous_App/Veteran_Data_Example.json), [Guardian_Data_Example.json:16](Previous_App/Guardian_Data_Example.json)) |
+| `flight.id` | **The flight's `name`**, not its document `_id`. `"None"` when the person is not assigned | Defaults in [models/veteran.js:35](../models/veteran.js#L35) and [models/guardian.js:29](../models/guardian.js#L29). Assignment writes `vetDoc.flight.id = flightName` ([routes/flight-assignments.js:13](../routes/flight-assignments.js#L13), [:35](../routes/flight-assignments.js#L35)). Stored examples use `"id": "SSHF-Nov2024"`. |
 | `flight.status` | string, default `"Active"` | [models/veteran.js:36](../models/veteran.js#L36), [models/guardian.js:30](../models/guardian.js#L30) |
 | `flight.history` | array of `{ id: "YYYY-MM-DDTHH:MM:SSZ", change: "changed <field> from: <old> to: <new> by: <First Last>" }` | [models/veteran.js:479-487](../models/veteran.js#L479-L487), [routes/flight-assignments.js:18-21](../routes/flight-assignments.js#L18-L21). **Written by these endpoints** for each changed person (decision 6) |
 | `flight.nofly` | boolean | [models/veteran.js:44](../models/veteran.js#L44), [models/guardian.js:38](../models/guardian.js#L38) |
@@ -166,7 +166,7 @@ only to confirm the conditions, not as a design.
 
 - Its `flight_id` argument is the **flight name** (`SSHF-Oct2011` in the usage text). It matches people by `flight.id == name` with `basic/all_by_flight_and_name`, `startkey=[name]` and `endkey=[name, {}]` (line 16).
 - It changes only people whose `flight.status == "Active"` (line 20). Everyone else on the flight (Removed, Deceased, already Flown) is left alone. There is no `nofly` check, so no-fly people who are `Active` become `Flown`. There is no type filter.
-- It appends `{ id: now, change: "changed status from: Active to: Flown by: Steve Schmechel" }` to `flight.history` (lines 28-31), using one timestamp per run. The two sample documents show exactly this entry at the same second ([Veteran_Data_Example.json:47-50](Previous_App/Veteran_Data_Example.json), [Guardian_Data_Example.json:65-68](Previous_App/Guardian_Data_Example.json)).
+- It appends `{ id: now, change: "changed status from: Active to: Flown by: Steve Schmechel" }` to `flight.history` (lines 28-31), using one timestamp per run. Veteran and guardian documents in dev data show exactly this entry at the same second.
 - It does not update `metadata.updated_at` or `updated_by`. The samples' `metadata.updated_at` is earlier than the Flown entry.
 - It stops after 101 documents (lines 34-35) and saves them with one `db.update` call, which is `_bulk_docs` (line 39). Larger flights took several runs. Reruns were safe because people already `Flown` no longer match.
 - It **never changes the flight document's `completed` flag.** That step is new in #125.
@@ -611,7 +611,7 @@ does.
 - The existing matrix covers the new routes automatically (authenticate then `requirePermission`, FULL allowed, everyone else denied). Add explicit assertions that WRITE gets `requiredPermission: "flights:manage"` on both, and that both are mounted.
 - Assert that both OpenAPI operations exist with `x-required-permission: flights:manage`, the documented response codes (200, 207, 400, 401, 403, and 404 and 409 for #125, 500, 503), the `Invalid document id` 400 text on #125, and the new schemas, including `assignedToFlight`.
 
-Manual check before merge: run against `sshf-db-dev` (or a parity clone)
+Manual check before merge: run against `sshf-db-dev` (or another non-production clone)
 with a FULL user and a WRITE user. Use a test flight that has a few Active
 people (one of them no-fly), one Removed person, and one `Future-*` person
 whose `flight.id` is set. On the saved documents, confirm the new status,
