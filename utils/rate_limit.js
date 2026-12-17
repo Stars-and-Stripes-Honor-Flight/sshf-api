@@ -7,6 +7,7 @@ import { ipKeyGenerator } from 'express-rate-limit';
 const DEFAULT_AUTH_FAILURE = Object.freeze({ max: 50, windowMs: 900000 });
 const DEFAULT_FLOOD = Object.freeze({ max: 2000, windowMs: 60000 });
 const DEFAULT_USER = Object.freeze({ max: 300, windowMs: 60000 });
+const DEFAULT_AI = Object.freeze({ max: 15, windowMs: 60000 });
 
 const BLOCKED_MESSAGE = 'Too many requests. Please wait and try again.';
 
@@ -148,4 +149,30 @@ export function withUserRateLimit(verifyGoogleUser, userLimiter) {
         });
     }
     return authenticate;
+}
+
+/**
+ * Read per-user AI rate limit settings from environment variables.
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {{ disabled: boolean, max: number, windowMs: number }}
+ */
+export function readAiRateLimitConfig(env = process.env) {
+    let disabled = false;
+    if (env.RATE_LIMIT_DISABLED === 'true' && !isCloudRun(env)) {
+        disabled = true;
+    }
+
+    return {
+        disabled,
+        max: parsePositiveInt(
+            env.RATE_LIMIT_AI_MAX,
+            'RATE_LIMIT_AI_MAX',
+            DEFAULT_AI.max
+        ),
+        windowMs: parsePositiveInt(
+            env.RATE_LIMIT_AI_WINDOW_MS,
+            'RATE_LIMIT_AI_WINDOW_MS',
+            DEFAULT_AI.windowMs
+        )
+    };
 }

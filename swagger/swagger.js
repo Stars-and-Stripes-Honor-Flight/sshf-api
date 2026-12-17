@@ -154,6 +154,8 @@ const definition = {
       'ReportResult',
       'Dashboard',
       'SearchCatalog',
+      'SearchInterpretRequest',
+      'SearchInterpretResult',
       'StructuredSearchRequest',
       'StructuredSearchResults',
       'WaitlistResults'

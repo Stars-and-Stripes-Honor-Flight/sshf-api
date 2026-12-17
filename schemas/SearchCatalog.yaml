@@ -68,3 +68,9 @@ properties:
                   type: string
                 label:
                   type: string
+  features:
+    type: object
+    description: Runtime feature-flag state for AI-assisted search capabilities
+    properties:
+      interpret:
+        type: boolean

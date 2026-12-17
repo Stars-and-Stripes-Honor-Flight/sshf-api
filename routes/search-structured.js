@@ -1,6 +1,7 @@
 import { buildSearchCatalog } from '../models/search_catalog.js';
 import { StructuredSearchRequest } from '../models/structured_search_request.js';
 import { shapeStructuredSearchRow } from '../models/structured_search_result.js';
+import { isAiInterpretEnabled } from './search-ai.js';
 import { dbFetch, DatabaseSessionError, stableDatabaseError } from '../utils/db.js';
 
 const dbUrl = process.env.DB_URL;
@@ -41,7 +42,12 @@ function resolveBookmark(rows, limit, couchBookmark) {
  *         description: Service unavailable
  */
 export async function getSearchCatalog(req, res) {
-    res.json(buildSearchCatalog());
+    res.json({
+        ...buildSearchCatalog(),
+        features: {
+            interpret: isAiInterpretEnabled()
+        }
+    });
 }
 
 /**
