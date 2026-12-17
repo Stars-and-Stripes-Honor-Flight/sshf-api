@@ -1,0 +1,29 @@
+type: object
+additionalProperties: false
+required:
+  - question
+properties:
+  question:
+    type: string
+    minLength: 1
+    maxLength: 500
+    description: Plain-language search question (SSNs are rejected)
+    example: veterans from Springfield on F23 who still need a jacket
+  flights:
+    type: array
+    maxItems: 50
+    description: Optional flight names and dates so relative flight references can be resolved without database access
+    items:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: F23
+        flight_date:
+          type: string
+          maxLength: 32
+          example: '2026-11-04'

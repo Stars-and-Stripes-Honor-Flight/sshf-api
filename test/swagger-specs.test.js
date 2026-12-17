@@ -877,4 +877,44 @@ describe('OpenAPI spec generation', () => {
             expect(Number.isInteger(content.example[0][field]), `example[0].${field}`).to.equal(true);
         }
     });
+
+    it('documents POST /search/interpret and SearchCatalog.features under 2.2.0 with synthetic examples', () => {
+        expect(specs.info.version).to.equal('2.2.0');
+
+        const operation = specs.paths['/search/interpret']?.post;
+        expect(operation, 'missing POST /search/interpret').to.be.an('object');
+        expect(operation['x-required-permission']).to.equal('records:read');
+        expect(operation.security).to.deep.equal([{ GoogleAuth: [] }]);
+        expect(operation.responses).to.include.all.keys(
+            '200', '400', '401', '403', '404', '422', '429', '502', '503'
+        );
+        expect(operation.requestBody.content['application/json'].schema.$ref)
+            .to.equal('#/components/schemas/SearchInterpretRequest');
+        expect(operation.responses['200'].content['application/json'].schema.$ref)
+            .to.equal('#/components/schemas/SearchInterpretResult');
+
+        const catalogSchema = specs.components?.schemas?.SearchCatalog;
+        expect(catalogSchema?.properties?.features?.properties?.interpret?.type).to.equal('boolean');
+
+        const reqSchema = specs.components?.schemas?.SearchInterpretRequest;
+        expect(reqSchema, 'missing SearchInterpretRequest').to.be.an('object');
+        expect(reqSchema.additionalProperties).to.equal(false);
+        expect(reqSchema.required).to.include('question');
+        expect(reqSchema.properties.question.minLength).to.equal(1);
+        expect(reqSchema.properties.question.maxLength).to.equal(500);
+        expect(reqSchema.properties.flights.type).to.equal('array');
+        expect(reqSchema.properties.flights.maxItems).to.equal(50);
+
+        const resSchema = specs.components?.schemas?.SearchInterpretResult;
+        expect(resSchema, 'missing SearchInterpretResult').to.be.an('object');
+        expect(resSchema.required).to.include.members([
+            'structured', 'explanation', 'dropped', 'catalogVersion'
+        ]);
+        expect(resSchema.properties.explanation.maxLength).to.equal(300);
+
+        // Enforce synthetic placeholder examples (#249)
+        const serialized = JSON.stringify({ operation, reqSchema, resSchema });
+        expect(serialized).to.not.match(/SSHF-/);
+        expect(serialized).to.not.match(/[0-9a-f]{32}/);
+    });
 });

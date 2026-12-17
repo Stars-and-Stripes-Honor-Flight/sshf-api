@@ -17,6 +17,7 @@ import { createUserCache } from './utils/user_cache.js';
 import { createAuthenticator } from './utils/authenticate.js';
 import {
     baseLimiterOptions,
+    readAiRateLimitConfig,
     readRateLimitConfig,
     userRateLimitKey,
     withUserRateLimit
@@ -27,6 +28,7 @@ import { isDirectRun } from './utils/direct_run.js';
 import { getUserPermissions } from './routes/user.js';
 import { getSearch } from './routes/search.js';
 import { getSearchCatalog, postStructuredSearch } from './routes/search-structured.js';
+import { postSearchInterpret } from './routes/search-ai.js';
 import { postQuery } from './routes/query.js';
 import { createDocument, retrieveDocument, updateDocument, deleteDocument, listDocumentRevisions, diffDocument } from './routes/docs.js';
 import {
@@ -177,6 +179,16 @@ if (!rl.disabled) {
     authenticate = withUserRateLimit(verifyGoogleUser, userLimiter);
 }
 
+const aiRl = readAiRateLimitConfig();
+const aiRateLimiter = aiRl.disabled
+    ? (_req, _res, next) => next()
+    : rateLimit({
+        ...baseLimiterOptions(aiRl, 'ai'),
+        windowMs: aiRl.windowMs,
+        limit: aiRl.max,
+        keyGenerator: (req) => userRateLimitKey(req)
+    });
+
 function requireRoutePermission(method, path) {
     const permissions = ROUTE_PERMISSIONS[`${method} ${path}`];
     if (!permissions || permissions.length === 0) {
@@ -191,6 +203,7 @@ app.get("/search", authenticate, requireRoutePermission('GET', '/search'), dbSes
 app.get('/search/catalog', authenticate, requireRoutePermission('GET', '/search/catalog'), getSearchCatalog);
 app.use(express.json()); // for parsing application/json
 app.post('/search/structured', authenticate, requireRoutePermission('POST', '/search/structured'), dbSession, postStructuredSearch);
+app.post('/search/interpret', authenticate, requireRoutePermission('POST', '/search/interpret'), aiRateLimiter, postSearchInterpret);
 app.post("/query", authenticate, requireRoutePermission('POST', '/query'), dbSession, postQuery);
 
 // Generic document routes

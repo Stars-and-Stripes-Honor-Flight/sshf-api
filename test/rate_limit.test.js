@@ -555,4 +555,53 @@ describe('app-wide rate limit', () => {
             expect(req.user.email).to.equal('Ada@Example.com');
         });
     });
+
+    describe('AI rate limit configuration', () => {
+        async function loadAiReader() {
+            const mod = await import('../utils/rate_limit.js');
+            expect(mod.readAiRateLimitConfig, 'readAiRateLimitConfig').to.be.a('function');
+            return mod.readAiRateLimitConfig;
+        }
+
+        it('uses defaults (15 per 60s) and honors positive integer env overrides', async () => {
+            const readAiRateLimitConfig = await loadAiReader();
+            const warn = sinon.stub(console, 'warn');
+
+            expect(readAiRateLimitConfig({})).to.deep.equal({
+                disabled: false,
+                max: 15,
+                windowMs: 60000
+            });
+            expect(warn.called).to.equal(false);
+
+            expect(readAiRateLimitConfig({
+                RATE_LIMIT_AI_MAX: ' 25 ',
+                RATE_LIMIT_AI_WINDOW_MS: ' 120000 '
+            })).to.deep.equal({
+                disabled: false,
+                max: 25,
+                windowMs: 120000
+            });
+        });
+
+        it('falls back and warns on invalid AI rate limit values and respects RATE_LIMIT_DISABLED off Cloud Run', async () => {
+            const readAiRateLimitConfig = await loadAiReader();
+            const warn = sinon.stub(console, 'warn');
+
+            const invalid = readAiRateLimitConfig({
+                RATE_LIMIT_AI_MAX: '0',
+                RATE_LIMIT_AI_WINDOW_MS: 'abc'
+            });
+            expect(invalid).to.deep.equal({
+                disabled: false,
+                max: 15,
+                windowMs: 60000
+            });
+            expect(warningText(warn)).to.include('RATE_LIMIT_AI_MAX');
+            expect(warningText(warn)).to.include('RATE_LIMIT_AI_WINDOW_MS');
+
+            expect(readAiRateLimitConfig({ RATE_LIMIT_DISABLED: 'true' }).disabled).to.equal(true);
+            expect(readAiRateLimitConfig({ RATE_LIMIT_DISABLED: 'true', K_SERVICE: 'sshf-api' }).disabled).to.equal(false);
+        });
+    });
 });

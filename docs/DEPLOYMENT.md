@@ -327,6 +327,15 @@ gcloud run services describe sshf-api --region us-central1 --project sshf-api-de
   | `RATE_LIMIT_IP_FLOOD_WINDOW_MS` | `60000` | Flood limiter window (1 minute) |
   | `RATE_LIMIT_USER_MAX` | `300` | Requests per signed-in user per window after authentication |
   | `RATE_LIMIT_USER_WINDOW_MS` | `60000` | Per-user limiter window (1 minute) |
+  | `RATE_LIMIT_AI_MAX` | `15` | AI search requests per signed-in user per window |
+  | `RATE_LIMIT_AI_WINDOW_MS` | `60000` | Per-user AI rate limiter window (1 minute) |
+  | `AI_SEARCH_INTERPRET_ENABLED` | `false` | Enables `POST /search/interpret` when `true` |
+  | `VERTEX_PROJECT_ID` | (ADC) | GCP project ID for Vertex AI Gemini (`sshf-api-dev` / `sshf-api-prd`) |
+  | `VERTEX_LOCATION` | `global` | Vertex AI location (`global` or region) |
+  | `VERTEX_MODEL` | `gemini-3.1-flash-lite` | Vertex AI Gemini model ID |
+  | `VERTEX_TIMEOUT_MS` | `15000` | Vertex AI request timeout in ms |
+  | `AI_DAILY_MAX_TOKENS` | `500000` | Per-instance rolling UTC-day AI token cap |
+  | `AI_DAILY_MAX_COST_USD` | `5.00` | Per-instance rolling UTC-day AI USD cost cap |
 
   Limits are **per Cloud Run instance** (in-memory store). Worst-case effective
   limits scale with max instances. `RATE_LIMIT_DISABLED=true` skips all limiters
@@ -359,6 +368,10 @@ promotion workflow breaks:
   roles). The **Admin SDK API** (`admin.googleapis.com`) must be enabled on
   the prod project. A Directory lookup failure returns `503` from
   authentication instead of an empty role list.
+- **Vertex AI (when `AI_SEARCH_INTERPRET_ENABLED=true`)**: Enable
+  `aiplatform.googleapis.com` on the project and grant `roles/aiplatform.user`
+  to the runtime service account (`sshf-api-acc-dev` / `sshf-api-acc-prd`),
+  paired with a Cloud Billing budget alert.
 - **GitHub `production` environment**: required reviewer(s) plus the
   environment secrets `GCP_PROJECT_ID`, `GCP_SERVICE_NAME`, `GCP_REGION`,
   `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_SERVICE_ACCOUNT` (prod values).

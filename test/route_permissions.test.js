@@ -102,9 +102,11 @@ function readWouldAllow(route) {
     if (route.method === 'GET' && !isReviewRoute(route)) {
         return true;
     }
-    // POST /search/structured is records:read, same as POST /query (#172).
+    // POST /search/structured (#172) and POST /search/interpret (#174) are records:read, same as POST /query.
     return route.method === 'POST' && (
-        route.path === '/query' || route.path === '/search/structured'
+        route.path === '/query'
+        || route.path === '/search/structured'
+        || route.path === '/search/interpret'
     );
 }
 
@@ -204,8 +206,8 @@ describe('Phase 3 route permissions', () => {
                     }
                 });
                 const dataRoutes = mounted.filter((route) => route.key !== 'GET /openapi.json');
-                // #172 adds GET /search/catalog and POST /search/structured.
-                expect(dataRoutes).to.have.length(71);
+                // #172 adds GET /search/catalog and POST /search/structured; #174 adds POST /search/interpret.
+                expect(dataRoutes).to.have.length(72);
                 for (const route of dataRoutes) {
                     expect(['authenticate', 'authenticateIntake'], route.key).to.include(route.name);
                 }
@@ -754,6 +756,21 @@ describe('Phase 3 route permissions', () => {
             expect(counts.stack[1].handle.requiredPermissions).to.deep.equal(['applications:review']);
             expect(counts.stack[2].handle).to.equal(reviewDbSession);
             expect(counts.stack[2].handle).to.not.equal(dbSession);
+        });
+    });
+
+    describe('POST /search/interpret', () => {
+        it('requires records:read and mounts authenticate, requirePermission, and postSearchInterpret without dbSession', () => {
+            expect(ROUTE_PERMISSIONS['POST /search/interpret']).to.deep.equal(['records:read']);
+            const route = listRoutes().find((item) => item.key === 'POST /search/interpret');
+            expect(route, 'POST /search/interpret is mounted').to.exist;
+
+            const names = route.stack.map((layer) => layer.handle.name);
+            expect(names[0]).to.equal('authenticate');
+            expect(names[1]).to.equal('requirePermission');
+            expect(names.at(-1)).to.equal('postSearchInterpret');
+            expect(route.stack[1].handle.requiredPermissions).to.deep.equal(['records:read']);
+            expect(route.stack.some((layer) => layer.handle === dbSession || layer.handle === reviewDbSession)).to.equal(false);
         });
     });
 });

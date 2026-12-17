@@ -72,6 +72,15 @@ Required environment variables:
 | `RATE_LIMIT_USER_MAX` | Max requests per signed-in user email per window after authentication (default `300`) |
 | `RATE_LIMIT_USER_WINDOW_MS` | Per-user limiter window in ms (default `60000`) |
 | `RATE_LIMIT_DISABLED` | Local only: when exactly `true` and not on Cloud Run, disables all limiters for development |
+| `AI_SEARCH_INTERPRET_ENABLED` | Set to `true` to enable `POST /search/interpret` and advertise `features.interpret` on `GET /search/catalog` (default `false`) |
+| `VERTEX_PROJECT_ID` | GCP project ID used for Vertex AI Gemini calls (falls back to `GOOGLE_CLOUD_PROJECT` / ADC project) |
+| `VERTEX_LOCATION` | Vertex AI location (`global` default, or regional e.g. `us-central1`) |
+| `VERTEX_MODEL` | Vertex AI Gemini model name (default `gemini-3.1-flash-lite`) |
+| `VERTEX_TIMEOUT_MS` | Vertex AI request timeout in ms (default `15000`) |
+| `RATE_LIMIT_AI_MAX` | Max AI requests per signed-in user per window (default `15`) |
+| `RATE_LIMIT_AI_WINDOW_MS` | Per-user AI rate limit window in ms (default `60000`) |
+| `AI_DAILY_MAX_TOKENS` | Per-instance rolling UTC-day token cap for AI endpoints (default `500000`) |
+| `AI_DAILY_MAX_COST_USD` | Per-instance rolling UTC-day USD cost cap for AI endpoints (default `5.00`) |
 
 > **Note**: In Cloud Run, Application Default Credentials are used automatically. A Directory failure there is `503`. Locally, the API prefers `GOOGLE_SERVICE_ACCOUNT_EMAIL` / `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` so a developer's `gcloud` user ADC (which often fails Directory API with expired reauth) does not hide Workspace group membership. If local Directory credentials are missing or unusable, authentication continues with no roles. Leave `AUTHZ_ROLE_FULL_GROUPS` unset for that local path; data routes then proceed to CouchDB.
 
