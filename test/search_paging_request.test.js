@@ -43,7 +43,7 @@
  *   toQueryParams.
  */
 import { expect } from 'chai';
-import { SearchRequest } from '../models/search_request.js';
+import { PHONE_FETCH_LIMIT, SearchRequest } from '../models/search_request.js';
 import { parsePageLimit, parsePageOffset } from '../models/page_limit.js';
 import { prefixRange } from '../models/paged_response.js';
 import { QueryRequest } from '../models/query_request.js';
@@ -428,9 +428,10 @@ describe('SearchRequest paging and phone plan', () => {
             expect(status.reads[0].start.slice(0, 2)).to.deep.equal(['status', 'Flown']);
             expect(flight.scopeKind).to.equal('flight');
             expect(flight.reads[0].start.slice(0, 2)).to.deep.equal(['flight', 'SSHF-Nov2024']);
-            expect(all.fetchLimit).to.equal(10000);
-            expect(status.fetchLimit).to.equal(10000);
-            expect(flight.fetchLimit).to.equal(10000);
+            expect(PHONE_FETCH_LIMIT).to.equal(1000);
+            expect(all.fetchLimit).to.equal(1000);
+            expect(status.fetchLimit).to.equal(1000);
+            expect(flight.fetchLimit).to.equal(1000);
         });
     });
 

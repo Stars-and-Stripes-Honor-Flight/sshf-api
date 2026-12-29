@@ -109,7 +109,7 @@ describe('Search Route', () => {
             expect(response.rows[0].value.name).to.equal('John Smith');
         });
 
-        it('reads the Active status phone scope with a 10000-row cap', async () => {
+        it('reads the Active status phone scope with a 1000-row cap', async () => {
             req.query = {
                 limit: 5,
                 lastname: 'Ignored',
@@ -142,8 +142,9 @@ describe('Search Route', () => {
             expect(response.rows[0].value.name).to.equal('Active Match');
 
             const fetchUrl = global.fetch.firstCall.args[0];
+            expect(PHONE_FETCH_LIMIT).to.equal(1000);
             expect(fetchUrl).to.include('/_design/basic/_view/all_by_scope_and_phone?');
-            expect(fetchUrl).to.include(`limit=${PHONE_FETCH_LIMIT}`);
+            expect(fetchUrl).to.include('limit=1000');
             expect(fetchUrl).to.include(encodeURIComponent('["status","Active","Veteran","prefix","3125551212"]'));
         });
 

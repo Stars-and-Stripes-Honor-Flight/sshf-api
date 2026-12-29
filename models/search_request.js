@@ -8,7 +8,7 @@ export const SEARCH_PHONE_ERROR = 'Validation failed: phone_num must contain at 
 const PERSON_TYPES = ['Veteran', 'Guardian'];
 const ANY_TYPE = '*';
 export const PHONE_VIEW = 'all_by_scope_and_phone';
-export const PHONE_FETCH_LIMIT = 10000;
+export const PHONE_FETCH_LIMIT = 1000;
 
 const NAME_VIEWS = {
     all: 'all_by_type_and_name',

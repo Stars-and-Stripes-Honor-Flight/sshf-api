@@ -392,9 +392,11 @@ export async function addVeteransToFlight(req, res) {
                 `descending=false&include_docs=true`;
 
             const groupsResponse = await dbFetch(req, groupsUrl, {
+                method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
-                }
+                },
+                body: JSON.stringify({ keys: [...groupMap.keys()] })
             });
 
             if (groupsResponse.ok) {

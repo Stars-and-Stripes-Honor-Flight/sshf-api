@@ -97,4 +97,11 @@ describe('GET /search OpenAPI paging', () => {
         expect(request.properties.lastname.description).to.match(/starts with/i);
         expect(request.properties.lastname.description).to.not.match(/case is unchanged/i);
     });
+
+    it('documents the 1000 per-read phone fetch limit on GET /search', () => {
+        const operation = specs.paths['/search']?.get;
+        expect(operation, 'GET /search').to.be.an('object');
+        expect(operation.description).to.match(/phone/i);
+        expect(operation.description).to.match(/\b1000\b/);
+    });
 });

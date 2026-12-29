@@ -29,14 +29,14 @@
  * Read order: for each mode (prefix, then last4 when the input length is
  * 4), for each type (Veteran, then Guardian, or only the requested type).
  * Prefix uses startkey/endkey with end = digits + "\ufff0". Last4 uses
- * key set to the exact 5-tuple. Every read uses limit 10000 and omits
+ * key set to the exact 5-tuple. Every read uses limit 1000 and omits
  * skip, reduce, group_level, descending, and include_docs.
  *
  * The route dedupes, sorts by value.name code-unit ascending and then id
  * (not localeCompare), and pages with pageFromArray. total_rows is the
  * deduped length. offset echoes the request. has_more comes from that
- * page. A read of at least 10000 rows console.warns a message containing
- * "10000" and "all_by_scope_and_phone". A not-ok read is 500
+ * page. A read of at least 1000 rows console.warns a message containing
+ * "1000" and "all_by_scope_and_phone". A not-ok read is 500
  * "Failed to search". Validation is 400 and does not fetch.
  * DatabaseSessionError is 503.
  *
@@ -417,7 +417,7 @@ describe('GET /search phone paging', () => {
         });
     });
 
-    it('warns when a phone range read reaches the 10000 cap', async () => {
+    it('warns when a phone range read reaches the 1000 cap', async () => {
         const query = { phone_num: '6085550100', status: 'All', flight: 'All', limit: 1 };
         const capped = Array.from({ length: PHONE_FETCH_LIMIT }, (_, index) => viewRow(
             `p${index}`,
@@ -428,8 +428,8 @@ describe('GET /search phone paging', () => {
         const text = warn.getCalls().map((call) => call.args.map(String).join(' ')).join('\n');
 
         expectReads(result);
-        expect(result.seen[0].limit).to.equal('10000');
-        expect(text).to.include('10000');
+        expect(result.seen[0].limit).to.equal('1000');
+        expect(text).to.include('1000');
         expect(text).to.include(PHONE_VIEW);
         expect(result.status).to.equal(200);
         expect(result.body.total_rows).to.equal(PHONE_FETCH_LIMIT);
