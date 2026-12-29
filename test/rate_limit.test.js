@@ -604,4 +604,56 @@ describe('app-wide rate limit', () => {
             expect(readAiRateLimitConfig({ RATE_LIMIT_DISABLED: 'true', K_SERVICE: 'sshf-api' }).disabled).to.equal(false);
         });
     });
+
+    describe('full export rate limit configuration', () => {
+        async function loadFullExportReader() {
+            const mod = await import('../utils/rate_limit.js');
+            expect(mod.readFullExportRateLimitConfig, 'readFullExportRateLimitConfig').to.be.a('function');
+            return mod.readFullExportRateLimitConfig;
+        }
+
+        it('uses defaults (2 per 3600000 ms) and honors positive integer env overrides', async () => {
+            const readFullExportRateLimitConfig = await loadFullExportReader();
+            const warn = sinon.stub(console, 'warn');
+
+            expect(readFullExportRateLimitConfig({})).to.deep.equal({
+                disabled: false,
+                max: 2,
+                windowMs: 3600000
+            });
+            expect(warn.called).to.equal(false);
+
+            expect(readFullExportRateLimitConfig({
+                RATE_LIMIT_FULL_EXPORT_MAX: ' 4 ',
+                RATE_LIMIT_FULL_EXPORT_WINDOW_MS: ' 120000 '
+            })).to.deep.equal({
+                disabled: false,
+                max: 4,
+                windowMs: 120000
+            });
+        });
+
+        it('falls back and warns on invalid full-export rate limit values and respects RATE_LIMIT_DISABLED off Cloud Run', async () => {
+            const readFullExportRateLimitConfig = await loadFullExportReader();
+            const warn = sinon.stub(console, 'warn');
+
+            const invalid = readFullExportRateLimitConfig({
+                RATE_LIMIT_FULL_EXPORT_MAX: '0',
+                RATE_LIMIT_FULL_EXPORT_WINDOW_MS: 'abc'
+            });
+            expect(invalid).to.deep.equal({
+                disabled: false,
+                max: 2,
+                windowMs: 3600000
+            });
+            expect(warningText(warn)).to.include('RATE_LIMIT_FULL_EXPORT_MAX');
+            expect(warningText(warn)).to.include('RATE_LIMIT_FULL_EXPORT_WINDOW_MS');
+
+            expect(readFullExportRateLimitConfig({ RATE_LIMIT_DISABLED: 'true' }).disabled).to.equal(true);
+            expect(readFullExportRateLimitConfig({
+                RATE_LIMIT_DISABLED: 'true',
+                K_SERVICE: 'sshf-api'
+            }).disabled).to.equal(false);
+        });
+    });
 });

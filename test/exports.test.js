@@ -7,7 +7,15 @@
  *   formatCallCenterFollowupCsv(rows)   active_by_flight
  *   formatTourLeadCsv(rows)             flight_pairings
  * rows is the view rows array. Each row includes doc.
+ *
+ * POST /exports/full (#85) is covered at the bottom of this file. Those
+ * tests fail until routes/exports.js exports exportFullData and index.js
+ * mounts the route. ZIP entries are read with Node zlib, with no extra
+ * dependency.
  */
+import http from 'node:http';
+import { inflateRawSync } from 'node:zlib';
+import express from 'express';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { sampleExportRows } from './fixtures/export-csv-rows.js';
@@ -16,6 +24,10 @@ import {
     exportCallCenterFollowUpCsv,
     exportTourLeadCsv
 } from '../routes/exports.js';
+import { app } from '../index.js';
+import { dbSession } from '../utils/db.js';
+import { permissionsForRoles } from '../utils/permissions.js';
+import { VIEW_PAGE_SIZE } from '../utils/exact_view.js';
 
 const exportCsvHref = '../models/export_csv.js';
 
@@ -359,5 +371,638 @@ describe('Exports Route Handlers', () => {
             expect(res.json.calledOnce).to.be.true;
             expect(res.json.firstCall.args[0].error).to.equal('Failed to retrieve tour lead export');
         });
+    });
+});
+
+const FULL_EXPORT_USER = Object.freeze({
+    email: 'alex.admin@example.org',
+    firstName: 'Alex',
+    lastName: 'Admin',
+    permissions: ['exports:admin']
+});
+
+const ROLE_ENV = {
+    AUTHZ_ROLE_READ_GROUPS: 'sshf_app_dev_read_access@starsandstripeshonorflight.org',
+    AUTHZ_ROLE_WRITE_GROUPS: 'sshf_app_dev_write_access@starsandstripeshonorflight.org',
+    AUTHZ_ROLE_FULL_GROUPS: 'sshf_app_dev_full_access@starsandstripeshonorflight.org',
+    AUTHZ_ROLE_MEDICAL_GROUPS: 'sshf_app_dev_medical_access@starsandstripeshonorflight.org',
+    AUTHZ_ROLE_REVIEW_GROUPS: 'sshf_app_dev_review_access@starsandstripeshonorflight.org'
+};
+
+async function loadExportFullData() {
+    const mod = await import('../routes/exports.js');
+    expect(mod.exportFullData, 'routes/exports.js must export exportFullData(req, res)').to.be.a('function');
+    return mod.exportFullData;
+}
+
+async function loadExportAudit() {
+    try {
+        const mod = await import('../utils/export_audit.js');
+        expect(mod.registerExportAuditSink, 'registerExportAuditSink').to.be.a('function');
+        expect(mod.clearExportAuditSinks, 'clearExportAuditSinks').to.be.a('function');
+        return mod;
+    } catch (error) {
+        if (error?.code === 'ERR_MODULE_NOT_FOUND') {
+            expect.fail('Missing utils/export_audit.js for POST /exports/full audit coverage.');
+        }
+        throw error;
+    }
+}
+
+function routeByKey(key) {
+    for (const layer of app._router.stack) {
+        if (!layer.route) {
+            continue;
+        }
+        const methods = Object.keys(layer.route.methods).filter((method) => layer.route.methods[method]);
+        for (const method of methods) {
+            if (`${method.toUpperCase()} ${layer.route.path}` === key) {
+                return layer.route;
+            }
+        }
+    }
+    return null;
+}
+
+function isRateLimitHandle(handle) {
+    return Boolean(
+        handle
+        && typeof handle.resetKey === 'function'
+        && typeof handle.getKey === 'function'
+    );
+}
+
+function allDocsResponse(rows) {
+    return {
+        ok: true,
+        status: 200,
+        json: async () => ({ total_rows: rows.length, offset: 0, rows }),
+        text: async () => JSON.stringify({ rows })
+    };
+}
+
+function allDocsRow(id, doc) {
+    return { id, key: id, value: { rev: doc?._rev || '1-x' }, doc };
+}
+
+function listen(server) {
+    return new Promise((resolve, reject) => {
+        server.listen(0, '127.0.0.1', () => resolve(server.address().port));
+        server.on('error', reject);
+    });
+}
+
+function closeServer(server) {
+    return new Promise((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+    });
+}
+
+function requestBinary(port, { method = 'POST', path = '/exports/full', body, headers = {} } = {}) {
+    return new Promise((resolve, reject) => {
+        const payload = body === undefined ? null : Buffer.from(body);
+        const req = http.request({
+            hostname: '127.0.0.1',
+            port,
+            method,
+            path,
+            headers: {
+                ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': payload.length } : {}),
+                ...headers
+            }
+        }, (res) => {
+            const chunks = [];
+            res.on('data', (chunk) => chunks.push(chunk));
+            res.on('end', () => {
+                resolve({
+                    status: res.statusCode,
+                    headers: res.headers,
+                    buf: Buffer.concat(chunks)
+                });
+            });
+        });
+        req.on('error', reject);
+        if (payload) {
+            req.write(payload);
+        }
+        req.end();
+        resolve.request = req;
+    });
+}
+
+function parseJsonBody(buf) {
+    const text = buf.toString('utf8');
+    try {
+        return JSON.parse(text);
+    } catch {
+        return text;
+    }
+}
+
+function readZipEntries(buffer) {
+    const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+    let eocd = -1;
+    for (let i = buf.length - 22; i >= 0; i -= 1) {
+        if (buf.readUInt32LE(i) === 0x06054b50) {
+            eocd = i;
+            break;
+        }
+    }
+    expect(eocd, 'ZIP end of central directory').to.be.at.least(0);
+    const count = buf.readUInt16LE(eocd + 10);
+    let offset = buf.readUInt32LE(eocd + 16);
+    const entries = {};
+    for (let n = 0; n < count; n += 1) {
+        expect(buf.readUInt32LE(offset), 'central directory signature').to.equal(0x02014b50);
+        const method = buf.readUInt16LE(offset + 10);
+        const compSize = buf.readUInt32LE(offset + 20);
+        const nameLen = buf.readUInt16LE(offset + 28);
+        const extraLen = buf.readUInt16LE(offset + 30);
+        const commentLen = buf.readUInt16LE(offset + 32);
+        const localOffset = buf.readUInt32LE(offset + 42);
+        const name = buf.slice(offset + 46, offset + 46 + nameLen).toString('utf8').replace(/\\/g, '/');
+        const localNameLen = buf.readUInt16LE(localOffset + 26);
+        const localExtraLen = buf.readUInt16LE(localOffset + 28);
+        const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+        const compressed = buf.slice(dataStart, dataStart + compSize);
+        let data;
+        if (method === 0) {
+            data = compressed;
+        } else if (method === 8) {
+            data = inflateRawSync(compressed);
+        } else {
+            expect.fail(`unsupported ZIP compression method ${method} for ${name}`);
+        }
+        entries[name] = data;
+        offset += 46 + nameLen + extraLen + commentLen;
+    }
+    return entries;
+}
+
+function fixtureDocs() {
+    return {
+        veteran: {
+            _id: 'vet-fixture-1',
+            _rev: '1-aaa',
+            type: 'Veteran',
+            name: { first: 'Pat', last: 'Rivera' },
+            flight: { id: 'SSHF-Fixture', status: 'Active' }
+        },
+        guardian: {
+            _id: 'grd-fixture-1',
+            _rev: '1-bbb',
+            type: 'Guardian',
+            name: { first: 'Sam', last: 'Nguyen' }
+        },
+        flight: {
+            _id: 'flt-fixture-1',
+            _rev: '1-ccc',
+            type: 'Flight',
+            name: 'SSHF-Fixture'
+        }
+    };
+}
+
+async function withFullExportServer(run) {
+    const exportFullData = await loadExportFullData();
+    const exportApp = express();
+    exportApp.use(express.json());
+    exportApp.post('/exports/full', (req, res, next) => {
+        req.user = { ...FULL_EXPORT_USER };
+        req.dbCookie = 'AuthSession=test-cookie';
+        Promise.resolve(exportFullData(req, res)).catch(next);
+    });
+    const server = http.createServer(exportApp);
+    const port = await listen(server);
+    try {
+        await run(port);
+    } finally {
+        await closeServer(server);
+    }
+}
+
+describe('POST /exports/full', () => {
+    const originalEnv = { ...process.env };
+
+    beforeEach(() => {
+        delete process.env.K_SERVICE;
+        Object.assign(process.env, ROLE_ENV);
+        global.fetch = sinon.stub();
+    });
+
+    afterEach(async () => {
+        for (const key of Object.keys(process.env)) {
+            if (!(key in originalEnv)) {
+                delete process.env[key];
+            }
+        }
+        for (const [key, value] of Object.entries(originalEnv)) {
+            process.env[key] = value;
+        }
+        try {
+            const audit = await import('../utils/export_audit.js');
+            if (typeof audit.clearExportAuditSinks === 'function') {
+                audit.clearExportAuditSinks();
+            }
+        } catch {
+            // Module is absent until Phase 2.
+        }
+    });
+
+    it('mounts authenticate, exports:admin, a rate limiter, dbSession, and exportFullData', async () => {
+        const exportFullData = await loadExportFullData();
+        const route = routeByKey('POST /exports/full');
+        expect(route, 'POST /exports/full is mounted').to.not.equal(null);
+        const names = route.stack.map((layer) => layer.handle.name);
+        expect(names[0]).to.equal('authenticate');
+        expect(names[1]).to.equal('requirePermission');
+        expect(route.stack[1].handle.requiredPermissions).to.deep.equal(['exports:admin']);
+        expect(isRateLimitHandle(route.stack[2].handle), 'full export rate limiter').to.equal(true);
+        expect(route.stack[3].handle).to.equal(dbSession);
+        expect(route.stack[4].handle).to.equal(exportFullData);
+        expect(route.stack[4].handle.name).to.equal('exportFullData');
+    });
+
+    it('returns 401 when the request has no bearer token', async () => {
+        const server = http.createServer(app);
+        const port = await listen(server);
+        try {
+            const response = await requestBinary(port, { body: '{}' });
+            expect(response.status).to.equal(401);
+            const body = parseJsonBody(response.buf);
+            expect(body.message).to.match(/Unauthorized/);
+            expect(global.fetch.called).to.equal(false);
+        } finally {
+            await closeServer(server);
+        }
+    });
+
+    it('forbids READ, WRITE, REVIEW, and MEDICAL and allows FULL', () => {
+        const route = routeByKey('POST /exports/full');
+        expect(route, 'POST /exports/full is mounted').to.not.equal(null);
+        const gate = route.stack[1].handle;
+
+        for (const role of ['READ', 'WRITE', 'REVIEW', 'MEDICAL']) {
+            const res = {
+                statusCode: null,
+                body: null,
+                status(code) {
+                    this.statusCode = code;
+                    return this;
+                },
+                json(payload) {
+                    this.body = payload;
+                    return this;
+                }
+            };
+            let nextCalled = false;
+            gate({ user: { permissions: permissionsForRoles([role]) } }, res, () => {
+                nextCalled = true;
+            });
+            expect(nextCalled, role).to.equal(false);
+            expect(res.statusCode, role).to.equal(403);
+            expect(res.body, role).to.deep.equal({
+                message: 'Forbidden: requires permission exports:admin',
+                requiredPermission: 'exports:admin'
+            });
+        }
+
+        const allowed = {
+            statusCode: null,
+            status(code) {
+                this.statusCode = code;
+                return this;
+            },
+            json() {
+                return this;
+            }
+        };
+        let fullNext = false;
+        gate({ user: { permissions: permissionsForRoles(['FULL']) } }, allowed, () => {
+            fullNext = true;
+        });
+        expect(fullNext).to.equal(true);
+        expect(allowed.statusCode).to.equal(null);
+    });
+
+    it('pages _all_docs, skips design and deleted docs, and returns a ZIP with the export headers', async () => {
+        const docs = fixtureDocs();
+        const firstPage = [];
+        for (let i = 0; i < VIEW_PAGE_SIZE; i += 1) {
+            const id = `vet-page-${String(i).padStart(3, '0')}`;
+            firstPage.push(allDocsRow(id, {
+                _id: id,
+                _rev: '1-p',
+                type: 'Veteran',
+                name: { first: 'Pat', last: `Row${i}` }
+            }));
+        }
+        firstPage[0] = allDocsRow('_design/basic', {
+            _id: '_design/basic',
+            _rev: '1-d',
+            views: {}
+        });
+        firstPage[1] = allDocsRow('vet-deleted', {
+            _id: 'vet-deleted',
+            _rev: '2-x',
+            _deleted: true,
+            type: 'Veteran'
+        });
+        const lastFirstId = firstPage[firstPage.length - 1].id;
+        const secondPage = [
+            allDocsRow(docs.veteran._id, docs.veteran),
+            allDocsRow(docs.guardian._id, docs.guardian),
+            allDocsRow(docs.flight._id, docs.flight)
+        ];
+
+        global.fetch.callsFake(async (url) => {
+            const href = String(url);
+            expect(href).to.include('/_all_docs');
+            expect(href).to.not.include('review');
+            const params = new URLSearchParams(href.split('?')[1] || '');
+            expect(params.get('include_docs')).to.equal('true');
+            expect(params.get('limit')).to.equal(String(VIEW_PAGE_SIZE));
+            if (!params.get('startkey')) {
+                return allDocsResponse(firstPage);
+            }
+            expect(params.get('startkey')).to.equal(JSON.stringify(lastFirstId));
+            expect(params.get('skip')).to.equal('1');
+            return allDocsResponse(secondPage);
+        });
+
+        await withFullExportServer(async (port) => {
+            const response = await requestBinary(port, {
+                body: JSON.stringify({ reason: '  Phase 1 dry run  ' })
+            });
+            expect(response.status).to.equal(200);
+            expect(response.headers['content-type']).to.match(/application\/zip/);
+            expect(response.headers['cache-control']).to.equal('no-store');
+            expect(response.headers['content-disposition']).to.match(
+                /^attachment; filename="sshf-data-export-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.zip"$/
+            );
+            expect(response.headers['x-export-id']).to.match(
+                /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+            );
+
+            const entries = readZipEntries(response.buf);
+            for (const path of [
+                'manifest.json',
+                'README.txt',
+                'json/veterans.json',
+                'json/guardians.json',
+                'json/flights.json',
+                'csv/veterans.csv',
+                'csv/guardians.csv',
+                'csv/flights.csv',
+                'csv/veteran_history.csv',
+                'csv/guardian_history.csv',
+                'csv/guardian_pairings.csv'
+            ]) {
+                expect(entries[path], path).to.be.instanceOf(Buffer);
+            }
+            expect(entries).to.not.have.property('json/other.json');
+            expect(entries).to.not.have.property('csv/other.csv');
+
+            const veterans = JSON.parse(entries['json/veterans.json'].toString('utf8'));
+            expect(veterans.some((doc) => doc._id === 'vet-fixture-1')).to.equal(true);
+            expect(veterans.some((doc) => doc._id === '_design/basic')).to.equal(false);
+            expect(veterans.some((doc) => doc._id === 'vet-deleted')).to.equal(false);
+            expect(veterans).to.have.length(VIEW_PAGE_SIZE - 2 + 1);
+
+            const manifest = JSON.parse(entries['manifest.json'].toString('utf8'));
+            expect(manifest.exportId).to.equal(response.headers['x-export-id']);
+            expect(manifest.actor).to.deep.equal({
+                email: 'alex.admin@example.org',
+                name: 'Alex Admin'
+            });
+            expect(manifest.reason).to.equal('Phase 1 dry run');
+            expect(JSON.stringify(manifest)).to.not.match(/DB_URL|DB_PASS|AuthSession=test-cookie/);
+        });
+
+        const allDocsCalls = global.fetch.getCalls()
+            .filter((call) => String(call.args[0]).includes('/_all_docs'));
+        expect(allDocsCalls.length).to.equal(2);
+    });
+
+    it('returns 400 for a non-object body, a non-string reason, and a reason longer than 500 characters', async () => {
+        await withFullExportServer(async (port) => {
+            const cases = [
+                { body: JSON.stringify(['nope']), label: 'array body' },
+                { body: JSON.stringify({ reason: 12 }), label: 'non-string reason' },
+                { body: JSON.stringify({ reason: 'x'.repeat(501) }), label: 'overlong reason' }
+            ];
+            for (const item of cases) {
+                const response = await requestBinary(port, { body: item.body });
+                expect(response.status, item.label).to.equal(400);
+                const body = parseJsonBody(response.buf);
+                expect(body, item.label).to.be.an('object');
+                expect(body.error, item.label).to.be.a('string').and.not.empty;
+            }
+            expect(global.fetch.called).to.equal(false);
+        });
+    });
+
+    it('accepts a missing body and an empty object', async () => {
+        const docs = fixtureDocs();
+        global.fetch.resolves(allDocsResponse([
+            allDocsRow(docs.veteran._id, docs.veteran)
+        ]));
+
+        await withFullExportServer(async (port) => {
+            const emptyObject = await requestBinary(port, { body: '{}' });
+            expect(emptyObject.status).to.equal(200);
+            const missing = await requestBinary(port, {});
+            expect(missing.status).to.equal(200);
+        });
+    });
+
+    it('returns 429 with Retry-After while another export is in flight and releases the lock after success', async () => {
+        const docs = fixtureDocs();
+        let releaseFirst;
+        const firstGate = new Promise((resolve) => {
+            releaseFirst = resolve;
+        });
+        let firstStarted;
+        const firstStartedGate = new Promise((resolve) => {
+            firstStarted = resolve;
+        });
+
+        global.fetch.callsFake(async () => {
+            firstStarted();
+            await firstGate;
+            return allDocsResponse([allDocsRow(docs.veteran._id, docs.veteran)]);
+        });
+
+        await withFullExportServer(async (port) => {
+            const firstPromise = requestBinary(port, { body: '{}' });
+            await firstStartedGate;
+            const blocked = await requestBinary(port, { body: '{}' });
+            expect(blocked.status).to.equal(429);
+            expect(parseJsonBody(blocked.buf)).to.deep.equal({
+                error: 'A full data export is already in progress. Please try again shortly.'
+            });
+            expect(blocked.headers['retry-after']).to.match(/^[1-9]\d*$/);
+            releaseFirst();
+            const first = await firstPromise;
+            expect(first.status).to.equal(200);
+
+            global.fetch.callsFake(async () => allDocsResponse([
+                allDocsRow(docs.veteran._id, docs.veteran)
+            ]));
+            const after = await requestBinary(port, { body: '{}' });
+            expect(after.status).to.equal(200);
+        });
+    });
+
+    it('releases the single-flight lock after a CouchDB error', async () => {
+        global.fetch.resolves({
+            ok: false,
+            status: 500,
+            json: async () => ({ error: 'server_error', reason: 'boom' })
+        });
+
+        await withFullExportServer(async (port) => {
+            const failed = await requestBinary(port, { body: '{}' });
+            expect(failed.status).to.equal(500);
+            expect(parseJsonBody(failed.buf).error).to.be.a('string').and.not.empty;
+
+            const docs = fixtureDocs();
+            global.fetch.resolves(allDocsResponse([
+                allDocsRow(docs.veteran._id, docs.veteran)
+            ]));
+            const recovered = await requestBinary(port, { body: '{}' });
+            expect(recovered.status).to.equal(200);
+        });
+    });
+
+    it('releases the single-flight lock after the client aborts', async () => {
+        const docs = fixtureDocs();
+        let releaseFirst;
+        const firstGate = new Promise((resolve) => {
+            releaseFirst = resolve;
+        });
+        let firstStarted;
+        const firstStartedGate = new Promise((resolve) => {
+            firstStarted = resolve;
+        });
+
+        global.fetch.callsFake(async () => {
+            firstStarted();
+            await firstGate;
+            return allDocsResponse([allDocsRow(docs.veteran._id, docs.veteran)]);
+        });
+
+        await withFullExportServer(async (port) => {
+            await new Promise((resolve, reject) => {
+                const req = http.request({
+                    hostname: '127.0.0.1',
+                    port,
+                    method: 'POST',
+                    path: '/exports/full',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+                req.on('error', () => resolve());
+                req.write('{}');
+                req.end();
+                firstStartedGate.then(() => {
+                    req.destroy();
+                    resolve();
+                }).catch(reject);
+            });
+            releaseFirst();
+            for (let i = 0; i < 10; i += 1) {
+                await new Promise((resolve) => {
+                    setImmediate(resolve);
+                });
+            }
+
+            global.fetch.callsFake(async () => allDocsResponse([
+                allDocsRow(docs.veteran._id, docs.veteran)
+            ]));
+
+            const recovered = await requestBinary(port, { body: '{}' });
+            expect(recovered.status).to.equal(200);
+        });
+    });
+
+    it('returns 500 when CouchDB fails before streaming', async () => {
+        global.fetch.resolves({
+            ok: false,
+            status: 500,
+            json: async () => ({ error: 'server_error' })
+        });
+
+        await withFullExportServer(async (port) => {
+            const response = await requestBinary(port, { body: '{}' });
+            expect(response.status).to.equal(500);
+            expect(response.headers['content-type']).to.match(/application\/json/);
+            expect(parseJsonBody(response.buf).error).to.be.a('string').and.not.empty;
+        });
+    });
+
+    it('returns 500 and does not read CouchDB when a fail-closed audit sink throws on start', async () => {
+        const audit = await loadExportAudit();
+        audit.registerExportAuditSink({
+            name: 'broken-sink',
+            async recordStart() {
+                throw new Error('sink unavailable');
+            },
+            async recordFinish() {}
+        });
+
+        await withFullExportServer(async (port) => {
+            const response = await requestBinary(port, { body: '{}' });
+            expect(response.status).to.equal(500);
+            expect(parseJsonBody(response.buf).error).to.be.a('string').and.not.empty;
+            expect(global.fetch.called).to.equal(false);
+        });
+    });
+
+    it('returns 503 when the CouchDB session cannot be established', async () => {
+        global.fetch.rejects(new Error('connect ECONNREFUSED'));
+
+        await withFullExportServer(async (port) => {
+            const response = await requestBinary(port, { body: '{}' });
+            expect(response.status).to.equal(503);
+            expect(parseJsonBody(response.buf).error).to.be.a('string').and.not.empty;
+        });
+    });
+
+    it('returns 429 from the full-export rate limiter after the configured max', async () => {
+        const route = routeByKey('POST /exports/full');
+        expect(route, 'POST /exports/full is mounted').to.not.equal(null);
+        expect(isRateLimitHandle(route.stack[2].handle), 'full export rate limiter').to.equal(true);
+
+        const docs = fixtureDocs();
+        global.fetch.resolves(allDocsResponse([
+            allDocsRow(docs.veteran._id, docs.veteran)
+        ]));
+
+        const exportFullData = await loadExportFullData();
+        const limiter = route.stack[2].handle;
+        const exportApp = express();
+        exportApp.use(express.json());
+        exportApp.post('/exports/full', (req, _res, next) => {
+            req.user = { ...FULL_EXPORT_USER };
+            req.dbCookie = 'AuthSession=test-cookie';
+            next();
+        }, limiter, (req, res, next) => {
+            Promise.resolve(exportFullData(req, res)).catch(next);
+        });
+        const server = http.createServer(exportApp);
+        const port = await listen(server);
+        try {
+            const first = await requestBinary(port, { body: '{}' });
+            const second = await requestBinary(port, { body: '{}' });
+            const third = await requestBinary(port, { body: '{}' });
+            expect(first.status).to.equal(200);
+            expect(second.status).to.equal(200);
+            expect(third.status).to.equal(429);
+            expect(parseJsonBody(third.buf)).to.deep.equal({
+                message: 'Too many requests. Please wait and try again.'
+            });
+        } finally {
+            await closeServer(server);
+        }
     });
 });

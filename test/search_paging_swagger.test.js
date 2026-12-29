@@ -1,7 +1,7 @@
 /**
  * OpenAPI for GET /search paging (issues #205 and #70).
  *
- * Version stays 2.2.0. These tests fail until SearchResults, SearchResult,
+ * Version stays 2.3.0. These tests fail until SearchResults, SearchResult,
  * SearchRequest, and the GET /search block document offset, type, has_more,
  * exact totals, and the phone match fields. POST /search/structured is out
  * of scope and must not gain has_more from this work.
@@ -19,11 +19,11 @@ function param(operation, name) {
 }
 
 describe('GET /search OpenAPI paging', () => {
-    it('keeps the API version at 2.2.0', () => {
+    it('keeps the API version at 2.3.0', () => {
         const packageJson = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
 
-        expect(packageJson.version).to.equal('2.2.0');
-        expect(specs.info.version).to.equal('2.2.0');
+        expect(packageJson.version).to.equal('2.3.0');
+        expect(specs.info.version).to.equal('2.3.0');
     });
 
     it('does not add has_more to structured search results', () => {

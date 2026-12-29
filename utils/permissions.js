@@ -21,7 +21,12 @@ export const ROLE_GROUP_ENV = Object.freeze({
 
 const READ_PERMISSIONS = Object.freeze(['exports:read', 'records:read']);
 const WRITE_ONLY_PERMISSIONS = Object.freeze(['records:write']);
-const FULL_ONLY_PERMISSIONS = Object.freeze(['documents:admin', 'flights:manage', 'records:delete']);
+const FULL_ONLY_PERMISSIONS = Object.freeze([
+    'documents:admin',
+    'exports:admin',
+    'flights:manage',
+    'records:delete'
+]);
 const MEDICAL_PERMISSIONS = Object.freeze(['medical:read', 'medical:write']);
 const REVIEW_PERMISSIONS = Object.freeze(['applications:accept', 'applications:review']);
 
@@ -96,6 +101,7 @@ export const ROUTE_PERMISSIONS = Object.freeze({
     'GET /exports/flight': Object.freeze(['exports:read']),
     'GET /exports/callcenterfollowup': Object.freeze(['exports:read']),
     'GET /exports/tourlead': Object.freeze(['exports:read']),
+    'POST /exports/full': Object.freeze(['exports:admin']),
     'GET /reports': Object.freeze(['exports:read']),
     'GET /reports/:id': Object.freeze(['exports:read']),
     'GET /review/applications': Object.freeze(['applications:review']),

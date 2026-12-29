@@ -207,7 +207,8 @@ describe('Phase 3 route permissions', () => {
                 });
                 const dataRoutes = mounted.filter((route) => route.key !== 'GET /openapi.json');
                 // #172 adds GET /search/catalog and POST /search/structured; #174 adds POST /search/interpret.
-                expect(dataRoutes).to.have.length(72);
+                // #85 adds POST /exports/full.
+                expect(dataRoutes).to.have.length(73);
                 for (const route of dataRoutes) {
                     expect(['authenticate', 'authenticateIntake'], route.key).to.include(route.name);
                 }
@@ -756,6 +757,24 @@ describe('Phase 3 route permissions', () => {
             expect(counts.stack[1].handle.requiredPermissions).to.deep.equal(['applications:review']);
             expect(counts.stack[2].handle).to.equal(reviewDbSession);
             expect(counts.stack[2].handle).to.not.equal(dbSession);
+        });
+    });
+
+    describe('POST /exports/full', () => {
+        it('requires exports:admin for POST /exports/full', () => {
+            expect(ROUTE_PERMISSIONS['POST /exports/full']).to.deep.equal(['exports:admin']);
+        });
+
+        it('mounts authenticate, requirePermission, a rate limiter, dbSession, and exportFullData', () => {
+            const route = listRoutes().find((item) => item.key === 'POST /exports/full');
+            expect(route, 'POST /exports/full is mounted').to.exist;
+            const names = route.stack.map((layer) => layer.handle.name);
+            expect(names[0]).to.equal('authenticate');
+            expect(names[1]).to.equal('requirePermission');
+            expect(route.stack[1].handle.requiredPermissions).to.deep.equal(['exports:admin']);
+            expect(isRateLimitLayer({ handle: route.stack[2].handle, route: null })).to.equal(true);
+            expect(route.stack[3].handle).to.equal(dbSession);
+            expect(route.stack[4].handle.name).to.equal('exportFullData');
         });
     });
 

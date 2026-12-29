@@ -379,7 +379,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('documents possible matches for an application under review', () => {
-        expect(specs.info.version).to.equal('2.2.0');
+        expect(specs.info.version).to.equal('2.3.0');
 
         const operation = specs.paths['/review/applications/{id}/possible-matches']?.get;
         expect(operation, 'missing GET /review/applications/{id}/possible-matches').to.be.an('object');
@@ -524,7 +524,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('documents GET /dashboard in 2.1.0 with Dashboard and records:read', () => {
-        expect(specs.info.version).to.equal('2.2.0');
+        expect(specs.info.version).to.equal('2.3.0');
 
         const operation = specs.paths['/dashboard']?.get;
         expect(operation, 'missing GET /dashboard').to.be.an('object');
@@ -589,7 +589,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('documents structured search under 2.1.0 with records:read and the three schemas', () => {
-        expect(specs.info.version).to.equal('2.2.0');
+        expect(specs.info.version).to.equal('2.3.0');
 
         function schemaNamed(name) {
             const schema = specs.components?.schemas?.[name];
@@ -735,7 +735,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('documents offset, type, and lastname on GET /review/applications and keeps limit at 1-100', () => {
-        expect(specs.info.version).to.equal('2.2.0');
+        expect(specs.info.version).to.equal('2.3.0');
 
         const operation = specs.paths['/review/applications']?.get;
         expect(operation, 'missing GET /review/applications').to.be.an('object');
@@ -772,7 +772,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('redefines ReviewApplicationList total_rows and offset and adds has_more', () => {
-        expect(specs.info.version).to.equal('2.2.0');
+        expect(specs.info.version).to.equal('2.3.0');
 
         const schema = specs.components?.schemas?.ReviewApplicationList;
         expect(schema, 'missing schema ReviewApplicationList').to.be.an('object');
@@ -794,7 +794,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('documents GET /review/applications/counts with ReviewApplicationCounts', () => {
-        expect(specs.info.version).to.equal('2.2.0');
+        expect(specs.info.version).to.equal('2.3.0');
 
         const operation = specs.paths['/review/applications/counts']?.get;
         expect(operation, 'missing GET /review/applications/counts').to.be.an('object');
@@ -831,7 +831,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('documents veterans, guardians, and crew seat counts on GET /flights', () => {
-        expect(specs.info.version).to.equal('2.2.0');
+        expect(specs.info.version).to.equal('2.3.0');
 
         const operation = specs.paths['/flights']?.get;
         expect(operation, 'missing GET /flights').to.be.an('object');
@@ -878,8 +878,8 @@ describe('OpenAPI spec generation', () => {
         }
     });
 
-    it('documents POST /search/interpret and SearchCatalog.features under 2.2.0 with synthetic examples', () => {
-        expect(specs.info.version).to.equal('2.2.0');
+    it('documents POST /search/interpret and SearchCatalog.features under 2.3.0 with synthetic examples', () => {
+        expect(specs.info.version).to.equal('2.3.0');
 
         const operation = specs.paths['/search/interpret']?.post;
         expect(operation, 'missing POST /search/interpret').to.be.an('object');
@@ -916,5 +916,25 @@ describe('OpenAPI spec generation', () => {
         const serialized = JSON.stringify({ operation, reqSchema, resSchema });
         expect(serialized).to.not.match(/SSHF-/);
         expect(serialized).to.not.match(/[0-9a-f]{32}/);
+    });
+
+    it('documents POST /exports/full as an exports:admin ZIP download under 2.3.0', () => {
+        const operation = specs.paths['/exports/full']?.post;
+        expect(operation, 'missing POST /exports/full').to.be.an('object');
+        expect(specs.info.version).to.equal('2.3.0');
+        expect(operation.tags).to.include('Exports');
+        expect(operation['x-required-permission']).to.equal('exports:admin');
+        expect(operation.security).to.deep.equal([{ GoogleAuth: [] }]);
+        expect(operation.responses).to.include.all.keys(
+            '200', '400', '401', '403', '429', '500', '503'
+        );
+        expect(operation.responses['200'].content['application/zip']).to.be.an('object');
+        expect(operation.responses['200'].headers).to.have.property('Content-Disposition');
+        expect(operation.responses['200'].headers).to.have.property('X-Export-Id');
+        expect(JSON.stringify(operation.responses['200'].headers)).to.match(/no-store/);
+
+        const requestSchema = operation.requestBody?.content?.['application/json']?.schema;
+        expect(requestSchema, 'POST /exports/full request body').to.be.an('object');
+        expect(requestSchema.properties?.reason?.maxLength).to.equal(500);
     });
 });

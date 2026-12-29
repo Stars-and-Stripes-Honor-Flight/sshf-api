@@ -202,6 +202,7 @@ READ  ⊂  WRITE  ⊂  FULL          MEDICAL (separate)      REVIEW (separate)
 |---|---|---|
 | `records:read` | READ, WRITE, FULL | `GET /search`, `POST /query` (read-only Mango proxy), `GET /docs/:id`, `GET /docs/:id/revisions`, `GET /docs/:id/diff`, `GET /veterans/search`, `GET /veterans/:id`, `GET /guardians/:id`, `GET /flights`, `GET /flights/:id`, `GET /flights/:id/assignments`, `GET /flights/:id/detail`, `GET /waitlist`, `GET /waitlist/veteran-groups`, `GET /recent-activity` |
 | `exports:read` | READ, WRITE, FULL | `GET /exports/flight`, `GET /exports/callcenterfollowup`, `GET /exports/tourlead`, `GET /reports`, `GET /reports/:id` (decided: the existing exports are READ) |
+| `exports:admin` | FULL | `POST /exports/full` full database portability ZIP (issue #85) |
 | `records:write` | WRITE, FULL | `POST /veterans`, `PUT /veterans/:id`, `POST /guardians`, `PUT /guardians/:id`, and every `PATCH /veterans/:id/*` and `PATCH /guardians/:id/*` field endpoint, **including `PATCH /veterans/:id/medical-form` and `PATCH /veterans/:id/medical-review`** |
 | `records:delete` | FULL | `DELETE /veterans/:id`, `DELETE /guardians/:id` |
 | `documents:admin` | FULL | `POST /docs`, `PUT /docs/:id`, `DELETE /docs/:id`. These are the generic document writes that bypass the type-specific routes |
@@ -233,8 +234,9 @@ Notes:
   The three current export routes require only `exports:read`. A future
   export whose content needs more protection, such as sensitive medical
   fields (MEDICAL) or admin or bulk data (FULL), will be a **new endpoint
-  with its own permission**, for example `exports:medical` or
-  `exports:admin`. Today's export routes are not overloaded with
+  with its own permission**, for example `exports:medical`.
+  `POST /exports/full` is that admin export (`exports:admin`, FULL only).
+  Today's flight/call-center/tour-lead export routes are not overloaded with
   content-dependent permission checks, and their `exports:read` requirement
   does not change.
 - **READ is a strict read-only set.** Every `POST`/`PUT`/`PATCH`/`DELETE`

@@ -99,5 +99,13 @@ describe('CORS utilities', () => {
                 done();
             });
         });
+
+        it('exposes Content-Disposition and X-Export-Id for the full data export download', () => {
+            const options = buildCorsOptions();
+            expect(options.exposedHeaders).to.include.members([
+                'Content-Disposition',
+                'X-Export-Id'
+            ]);
+        });
     });
 });

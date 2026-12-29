@@ -1,7 +1,7 @@
 /**
  * OpenAPI for GET /recent-activity paging and filters (issue #207).
  *
- * Version stays 2.2.0. These tests fail until RecentActivityList is
+ * Version stays 2.3.0. These tests fail until RecentActivityList is
  * registered and the GET /recent-activity block documents lastname,
  * recby, from, to, and the envelope. The example uses fictional names.
  */
@@ -18,10 +18,10 @@ function param(operation, name) {
 }
 
 describe('GET /recent-activity OpenAPI paging', () => {
-    it('registers RecentActivityList and keeps version 2.2.0', () => {
+    it('registers RecentActivityList and keeps version 2.3.0', () => {
         const packageJson = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
-        expect(packageJson.version).to.equal('2.2.0');
-        expect(specs.info.version).to.equal('2.2.0');
+        expect(packageJson.version).to.equal('2.3.0');
+        expect(specs.info.version).to.equal('2.3.0');
 
         const list = specs.components?.schemas?.RecentActivityList;
         expect(list, 'RecentActivityList').to.be.an('object');

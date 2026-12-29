@@ -76,6 +76,9 @@ describe('Phase 2 role groups and permissions', () => {
             expect(full.has('records:delete')).to.equal(true);
             expect(full.has('documents:admin')).to.equal(true);
             expect(full.has('flights:manage')).to.equal(true);
+            expect(full.has('exports:admin')).to.equal(true);
+            expect(read.has('exports:admin')).to.equal(false);
+            expect(write.has('exports:admin')).to.equal(false);
         });
 
         it('keeps MEDICAL and REVIEW out of FULL', () => {
