@@ -248,7 +248,8 @@ export async function streamFullExportZip({
     actor,
     reason,
     database,
-    onStreamStart
+    onStreamStart,
+    onRegisterAbort
 }) {
     const discovery = createFullExportDiscovery();
     const iterContext = {
@@ -279,6 +280,27 @@ export async function streamFullExportZip({
     });
     zipfile.outputStream.pipe(res);
     pipedToResponse = true;
+
+    const abortZip = () => {
+        if (!pipedToResponse) {
+            return;
+        }
+        pipedToResponse = false;
+        try {
+            zipfile.outputStream.unpipe(res);
+        } catch {
+            // Response may already be torn down.
+        }
+        try {
+            zipfile.end();
+        } catch {
+            // Zip may already be ended.
+        }
+        zipfile.outputStream.destroy();
+    };
+    if (typeof onRegisterAbort === 'function') {
+        onRegisterAbort(abortZip);
+    }
 
     const warnings = [];
     const writtenCounts = {
@@ -498,9 +520,7 @@ export async function streamFullExportZip({
         await outputFinished;
         return { manifest, bytesSent };
     } catch (error) {
-        if (pipedToResponse) {
-            zipfile.outputStream.destroy();
-        }
+        abortZip();
         throw error;
     }
 }

@@ -506,8 +506,14 @@ export async function exportFullData(req, res) {
     let clientAborted = false;
     let exportStreamStarted = false;
 
+    let abortZipStream = () => {};
     const markClientAborted = () => {
+        if (clientAborted) {
+            return;
+        }
         clientAborted = true;
+        abortZipStream();
+        fullExportInFlight = false;
     };
     req.once('aborted', markClientAborted);
     res.once('close', () => {
@@ -534,13 +540,10 @@ export async function exportFullData(req, res) {
             dbUrl,
             dbName,
             shouldContinue: () => {
-                if (!exportStreamStarted) {
-                    return true;
-                }
                 if (clientAborted || req.aborted) {
                     return false;
                 }
-                const socket = res.socket;
+                const socket = req.socket ?? res.socket;
                 if (socket?.destroyed) {
                     clientAborted = true;
                     return false;
@@ -560,6 +563,9 @@ export async function exportFullData(req, res) {
                 res.setHeader('Cache-Control', 'no-store');
                 res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
                 res.setHeader('X-Export-Id', exportId);
+            },
+            onRegisterAbort: (abortZip) => {
+                abortZipStream = abortZip;
             }
         });
 
