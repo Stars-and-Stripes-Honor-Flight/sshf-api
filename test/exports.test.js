@@ -781,7 +781,7 @@ describe('POST /exports/full', () => {
 
         const allDocsCalls = global.fetch.getCalls()
             .filter((call) => String(call.args[0]).includes('/_all_docs'));
-        expect(allDocsCalls.length).to.equal(2);
+        expect(allDocsCalls.length).to.equal(20);
     });
 
     it('returns 400 for a non-object body, a non-string reason, and a reason longer than 500 characters', async () => {

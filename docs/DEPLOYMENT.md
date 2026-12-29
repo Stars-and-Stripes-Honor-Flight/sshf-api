@@ -309,7 +309,19 @@ gcloud run services update sshf-api --region us-central1 --project sshf-api-dev 
   deploy action `flags` input). Container concurrency is unchanged (Cloud Run
   default 80 unless the service was configured otherwise).
 
-  Confirm live values before changing them:
+- **Memory** for `POST /exports/full`: the handler streams a ZIP with two-pass
+  `_all_docs` paging (discovery, then one paged scan per archive entry). Peak
+  memory stays roughly **one CouchDB page** (500 documents with `include_docs`)
+  plus CSV header sets and child-table header metadata—not the whole database.
+  Exports are designed to run on Cloud Run’s **default 512 MiB** per instance; deploy
+  workflows do **not** pass a `--memory` flag. Confirm the live limit if needed:
+
+```bash
+gcloud run services describe sshf-api --region us-central1 --project sshf-api-prd \
+  --format='value(spec.template.spec.containers[0].resources.limits.memory)'
+```
+
+  Confirm max-instances and concurrency before changing them:
 
 ```bash
 gcloud run services describe sshf-api --region us-central1 --project sshf-api-dev \

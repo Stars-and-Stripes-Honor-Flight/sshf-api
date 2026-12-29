@@ -760,19 +760,12 @@ Pinned rule:
   and mid-stream failure.
 - Client abort mid-stream stops further `_all_docs` page fetches.
 
-### 12.5 Cloud Run memory margin (Phase 2)
+### 12.5 Cloud Run memory (default 512 MiB)
 
-Streaming Phase 2 adds `--memory=1Gi` to the Cloud Run deploy flags:
-
-- `.github/workflows/cloudrun-source.yml` (dev, currently
-  `--max-instances=2`)
-- `.github/workflows/cloudrun-promote-prd.yml` (prod, currently
-  `--max-instances=5`)
-
-and documents the memory limit in `docs/DEPLOYMENT.md`. There is no
-existing test that pins those workflow flag strings, so streaming
-Phase 1 does not add a workflow-flag assertion. Phase 1 does not edit
-workflows or `docs/DEPLOYMENT.md`.
+Streaming keeps peak memory roughly one `_all_docs` page plus header
+metadata so exports run on Cloud Run’s **default 512 MiB** without a
+deploy `--memory` flag. `docs/DEPLOYMENT.md` documents this; workflow
+`flags` inputs stay max-instances only.
 
 ### 12.6 Streaming Phase 1 / Phase 2
 

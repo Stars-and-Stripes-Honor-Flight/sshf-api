@@ -102,7 +102,7 @@ function deepClone(value) {
     return JSON.parse(JSON.stringify(value));
 }
 
-function collectHistoryAndPairings(doc, docType) {
+export function collectHistoryAndPairings(doc, docType) {
     const clone = deepClone(doc);
     const historyRows = [];
     const pairingRows = [];
@@ -162,7 +162,7 @@ function collectHistoryAndPairings(doc, docType) {
     return { clone, historyRows, pairingRows, derivedCounts };
 }
 
-function flattenObject(value, prefix, out) {
+export function flattenObject(value, prefix, out) {
     if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
         out[prefix] = value;
         return;
@@ -179,7 +179,7 @@ function flattenObject(value, prefix, out) {
     }
 }
 
-function orderHeaders(keys) {
+export function orderHeaders(keys) {
     const set = new Set(keys);
     const core = CORE_CSV_COLUMNS.filter((name) => set.has(name));
     const rest = [...set].filter((name) => !CORE_CSV_COLUMNS.includes(name)).sort();
@@ -376,4 +376,238 @@ export function buildFullExportFiles(input) {
     files['manifest.json'] = `${JSON.stringify(manifest, null, 2)}\n`;
 
     return { files, manifest };
+}
+
+const VETERAN_HISTORY_FIXED = Object.freeze(['parent_id', 'history_source', 'entry_index']);
+const GUARDIAN_PAIRING_FIXED = Object.freeze(['guardian_id', 'pairing_index']);
+
+/**
+ * @returns {object}
+ */
+export function createFullExportDiscovery() {
+    return {
+        hasOther: false,
+        veteranHistoryExtras: new Set(),
+        guardianHistoryExtras: new Set(),
+        guardianPairingExtras: new Set(),
+        parentHeaderSets: {
+            veterans: new Set(),
+            guardians: new Set(),
+            flights: new Set(),
+            other: new Set()
+        }
+    };
+}
+
+/**
+ * @param {object} doc
+ * @returns {'veterans'|'guardians'|'flights'|'other'|'skip'}
+ */
+export function documentExportBucket(doc) {
+    const type = doc?.type;
+    if (type === 'Veteran') {
+        return 'veterans';
+    }
+    if (type === 'Guardian') {
+        return 'guardians';
+    }
+    if (type === 'Flight') {
+        return 'flights';
+    }
+    return 'other';
+}
+
+/**
+ * @param {object} doc
+ * @param {object} discovery
+ */
+export function applyFullExportDiscoveryDocument(doc, discovery) {
+    const bucket = documentExportBucket(doc);
+    if (bucket === 'other') {
+        discovery.hasOther = true;
+    }
+
+    const docType = bucket === 'veterans'
+        ? 'Veteran'
+        : bucket === 'guardians'
+            ? 'Guardian'
+            : bucket === 'flights'
+                ? 'Flight'
+                : 'Other';
+
+    const { clone, historyRows, pairingRows, derivedCounts } = collectHistoryAndPairings(doc, docType);
+    const flat = {};
+    flattenObject(clone, '', flat);
+    Object.assign(flat, derivedCounts);
+    for (const key of Object.keys(flat)) {
+        discovery.parentHeaderSets[bucket].add(key);
+    }
+
+    if (bucket === 'veterans') {
+        for (const row of historyRows) {
+            for (const key of Object.keys(row)) {
+                if (!VETERAN_HISTORY_FIXED.includes(key)) {
+                    discovery.veteranHistoryExtras.add(key);
+                }
+            }
+        }
+    }
+
+    if (bucket === 'guardians') {
+        for (const row of historyRows) {
+            for (const key of Object.keys(row)) {
+                if (!VETERAN_HISTORY_FIXED.includes(key)) {
+                    discovery.guardianHistoryExtras.add(key);
+                }
+            }
+        }
+        for (const row of pairingRows) {
+            for (const key of Object.keys(row)) {
+                if (!GUARDIAN_PAIRING_FIXED.includes(key)) {
+                    discovery.guardianPairingExtras.add(key);
+                }
+            }
+        }
+    }
+}
+
+/**
+ * @param {object} discovery
+ * @param {'veterans'|'guardians'|'flights'|'other'} bucket
+ * @returns {string[]}
+ */
+export function discoveryParentCsvHeaders(discovery, bucket) {
+    return orderHeaders(discovery.parentHeaderSets[bucket]);
+}
+
+/**
+ * @param {string[]} fixedHeaders
+ * @param {Set<string>} extras
+ * @returns {string[]}
+ */
+export function discoveryChildCsvHeaders(fixedHeaders, extras) {
+    return [...fixedHeaders, ...[...extras].sort()];
+}
+
+/**
+ * @param {object} doc
+ * @param {string} docType
+ * @param {string[]} headers
+ * @param {string[]} warnings
+ * @param {string} csvPath
+ * @returns {Record<string, unknown>}
+ */
+export function buildParentCsvRow(doc, docType, headers, warnings, csvPath) {
+    const { clone, derivedCounts } = collectHistoryAndPairings(doc, docType);
+    const flat = {};
+    flattenObject(clone, '', flat);
+    Object.assign(flat, derivedCounts);
+    const row = {};
+    for (const header of headers) {
+        row[header] = flat[header] ?? '';
+    }
+    for (const key of Object.keys(flat)) {
+        if (headers.includes(key)) {
+            continue;
+        }
+        warnings.push(
+            `${csvPath} omitted column ${key} discovered after header discovery`
+        );
+    }
+    return row;
+}
+
+/**
+ * @param {object} doc
+ * @param {string} docType
+ * @returns {{ historyRows: object[], pairingRows: object[] }}
+ */
+export function extractChildRowsForDocument(doc, docType) {
+    const { historyRows, pairingRows } = collectHistoryAndPairings(doc, docType);
+    if (docType === 'Veteran') {
+        return { historyRows, pairingRows: [] };
+    }
+    if (docType === 'Guardian') {
+        return { historyRows, pairingRows };
+    }
+    return { historyRows: [], pairingRows: [] };
+}
+
+/**
+ * @param {string[]} headers
+ * @param {Record<string, unknown>[]} rows
+ * @returns {string}
+ */
+export function serializeCsvDataRows(headers, rows) {
+    const lines = [];
+    for (const row of rows) {
+        const cells = headers.map((header) => formatCsvCell(row[header]));
+        lines.push(cells.map(escapeCsvField).join(','));
+    }
+    return lines.length > 0 ? `${lines.join('\n')}\n` : '';
+}
+
+/**
+ * @returns {string}
+ */
+export function buildFullExportReadme() {
+    return `${buildReadme()}\n`;
+}
+
+/**
+ * @param {Record<string, string[]>} parentCsvHeadersByPath
+ * @returns {string[]}
+ */
+export function collectDerivedColumnNamesFromHeaders(parentCsvHeadersByPath) {
+    const derived = new Set();
+    for (const [path, headers] of Object.entries(parentCsvHeadersByPath)) {
+        if (!path.startsWith('csv/') || path.endsWith('_history.csv') || path.endsWith('_pairings.csv')) {
+            continue;
+        }
+        for (const name of headers) {
+            if (String(name).endsWith('_count')) {
+                derived.add(name);
+            }
+        }
+    }
+    return [...derived].sort();
+}
+
+/**
+ * @param {object} input
+ * @returns {object}
+ */
+export function buildFullExportManifest(input) {
+    const reason = redactSsn(typeof input.reason === 'string' ? input.reason.trim() : '');
+    const manifestFiles = input.fileEntries
+        .filter((entry) => entry.path !== 'manifest.json')
+        .map((entry) => ({
+            path: entry.path,
+            bytes: entry.bytes,
+            sha256: entry.sha256,
+            records: Number.isFinite(entry.records) ? entry.records : 0
+        }))
+        .sort((a, b) => a.path.localeCompare(b.path));
+
+    const manifest = {
+        exportId: input.exportId,
+        exportedAt: input.exportedAt,
+        exporterVersion: input.exporterVersion ?? DEFAULT_EXPORTER_VERSION,
+        actor: input.actor,
+        reason,
+        database: input.database,
+        counts: input.counts,
+        busColorLegend: { ...BUS_COLOR_LEGEND },
+        derivedColumns: input.derivedColumns,
+        files: manifestFiles
+    };
+
+    const warnings = Array.isArray(input.warnings)
+        ? input.warnings.filter((item) => typeof item === 'string' && item.length > 0)
+        : [];
+    if (warnings.length > 0) {
+        manifest.warnings = warnings;
+    }
+
+    return manifest;
 }
