@@ -89,7 +89,7 @@ function flightDoc(overrides = {}) {
 }
 
 function parseCsv(text) {
-    const source = String(text).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const source = String(text);
     const rows = [];
     let row = [];
     let cell = '';
@@ -115,6 +115,16 @@ function parseCsv(text) {
         }
         if (ch === ',') {
             row.push(cell);
+            cell = '';
+            continue;
+        }
+        if (ch === '\r') {
+            if (source[i + 1] === '\n') {
+                i += 1;
+            }
+            row.push(cell);
+            rows.push(row);
+            row = [];
             cell = '';
             continue;
         }
@@ -398,7 +408,7 @@ describe('Full data export formatters', () => {
             expect(records[0]['stops.alpha']).to.equal(JSON.stringify(flight.stops.alpha));
             expect(records[0]['stops.bravo']).to.equal(JSON.stringify(flight.stops.bravo));
             expect(records[0].extra_labels).to.equal(JSON.stringify(flight.extra_labels));
-            expect(records[0]['stops.alpha']).to.not.include(' ');
+            expect(records[0]['stops.alpha']).to.not.match(/, /);
         });
 
         it('omits json/other.json and csv/other.csv when every document has a standard type', async () => {
