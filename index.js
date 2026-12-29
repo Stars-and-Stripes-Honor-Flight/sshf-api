@@ -18,6 +18,7 @@ import { createAuthenticator } from './utils/authenticate.js';
 import {
     baseLimiterOptions,
     readAiRateLimitConfig,
+    readFullExportRateLimitConfig,
     readRateLimitConfig,
     userRateLimitKey,
     withUserRateLimit
@@ -77,7 +78,12 @@ import { getDashboard } from './routes/dashboard.js';
 import { getWaitlist } from './routes/waitlist.js';
 import { getWaitlistVeteranGroups } from './routes/waitlist-veteran-groups.js';
 import { getRecentActivity } from './routes/recent-activity.js';
-import { exportFlightCsv, exportCallCenterFollowUpCsv, exportTourLeadCsv } from './routes/exports.js';
+import {
+    exportFlightCsv,
+    exportCallCenterFollowUpCsv,
+    exportTourLeadCsv,
+    exportFullData
+} from './routes/exports.js';
 import { listReports, runReport } from './routes/reports.js';
 import {
     createReviewApplication,
@@ -189,6 +195,16 @@ const aiRateLimiter = aiRl.disabled
         keyGenerator: (req) => userRateLimitKey(req)
     });
 
+const fullExportRl = readFullExportRateLimitConfig();
+const fullExportRateLimiter = fullExportRl.disabled
+    ? (_req, _res, next) => next()
+    : rateLimit({
+        ...baseLimiterOptions(fullExportRl, 'full-export'),
+        windowMs: fullExportRl.windowMs,
+        limit: fullExportRl.max,
+        keyGenerator: (req) => userRateLimitKey(req)
+    });
+
 function requireRoutePermission(method, path) {
     const permissions = ROUTE_PERMISSIONS[`${method} ${path}`];
     if (!permissions || permissions.length === 0) {
@@ -281,6 +297,7 @@ app.get("/recent-activity", authenticate, requireRoutePermission('GET', '/recent
 app.get("/exports/flight", authenticate, requireRoutePermission('GET', '/exports/flight'), dbSession, exportFlightCsv);
 app.get("/exports/callcenterfollowup", authenticate, requireRoutePermission('GET', '/exports/callcenterfollowup'), dbSession, exportCallCenterFollowUpCsv);
 app.get("/exports/tourlead", authenticate, requireRoutePermission('GET', '/exports/tourlead'), dbSession, exportTourLeadCsv);
+app.post('/exports/full', authenticate, requireRoutePermission('POST', '/exports/full'), fullExportRateLimiter, dbSession, exportFullData);
 
 app.get("/reports", authenticate, requireRoutePermission('GET', '/reports'), listReports);
 app.get("/reports/:id", authenticate, requireRoutePermission('GET', '/reports/:id'), dbSession, runReport);

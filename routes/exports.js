@@ -1,3 +1,7 @@
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { dbFetch, DatabaseSessionError, stableDatabaseError } from '../utils/db.js';
 import { readExactView, readViewRange, VIEW_PAGE_SIZE } from '../utils/exact_view.js';
 import { UNASSIGNED_FLIGHT_NAME } from '../models/flight.js';
@@ -6,6 +10,23 @@ import {
     formatCallCenterFollowupCsv,
     formatTourLeadCsv
 } from '../models/export_csv.js';
+import { buildFullExportFiles } from '../models/full_export.js';
+import { buildZipBuffer } from '../utils/export_archive.js';
+import {
+    finishFullDataExportAudit,
+    startFullDataExportAudit
+} from '../utils/export_audit.js';
+
+const exportPackage = JSON.parse(readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'),
+    'utf8'
+));
+const EXPORTER_VERSION = typeof exportPackage.version === 'string' ? exportPackage.version : '2.3.0';
+
+const FULL_EXPORT_IN_PROGRESS_ERROR = 'A full data export is already in progress. Please try again shortly.';
+const SINGLE_FLIGHT_RETRY_AFTER_SECONDS = 60;
+
+let fullExportInFlight = false;
 
 const dbUrl = process.env.DB_URL;
 const dbName = process.env.DB_NAME;
@@ -356,6 +377,285 @@ export async function exportCallCenterFollowUpCsv(req, res) {
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
+function parseFullExportBody(body) {
+    if (body === undefined || body === null) {
+        return { ok: true, reason: '' };
+    }
+    if (typeof body !== 'object' || Array.isArray(body)) {
+        return { ok: false, error: 'Request body must be a JSON object' };
+    }
+    if (body.reason === undefined) {
+        return { ok: true, reason: '' };
+    }
+    if (typeof body.reason !== 'string') {
+        return { ok: false, error: 'reason must be a string' };
+    }
+    const reason = body.reason.trim();
+    if (reason.length > 500) {
+        return { ok: false, error: 'reason must be at most 500 characters' };
+    }
+    return { ok: true, reason };
+}
+
+function fullExportActor(req) {
+    const email = typeof req.user?.email === 'string' ? req.user.email : '';
+    const firstName = typeof req.user?.firstName === 'string' ? req.user.firstName.trim() : '';
+    const lastName = typeof req.user?.lastName === 'string' ? req.user.lastName.trim() : '';
+    const name = [firstName, lastName].filter(Boolean).join(' ');
+    return { email, name };
+}
+
+function fullExportZipFileName(date = new Date()) {
+    const stamp = date.toISOString().replace(/:/g, '-').replace(/\.\d{3}Z$/, 'Z');
+    return `sshf-data-export-${stamp}.zip`;
+}
+
+async function loadAllDocumentsForFullExport(req) {
+    const docs = [];
+    let startkey = null;
+
+    for (;;) {
+        const params = new URLSearchParams();
+        params.set('include_docs', 'true');
+        params.set('limit', String(VIEW_PAGE_SIZE));
+        if (startkey !== null) {
+            params.set('startkey', JSON.stringify(startkey));
+            params.set('skip', '1');
+        }
+
+        const response = await dbFetch(req, `${dbUrl}/${dbName}/_all_docs?${params.toString()}`);
+        if (!response.ok) {
+            const message = await getResponseErrorMessage(response, 'Failed to load documents for full export');
+            throw new Error(message);
+        }
+
+        const data = await response.json();
+        const rows = Array.isArray(data?.rows) ? data.rows : [];
+        for (const row of rows) {
+            if (!row?.id || String(row.id).startsWith('_design/')) {
+                continue;
+            }
+            const doc = row.doc;
+            if (!doc || doc._deleted === true) {
+                continue;
+            }
+            docs.push(doc);
+        }
+
+        if (rows.length < VIEW_PAGE_SIZE) {
+            break;
+        }
+        startkey = rows[rows.length - 1].id;
+    }
+
+    return docs;
+}
+
+/**
+ * @swagger
+ * /exports/full:
+ *   post:
+ *     summary: Export the full logistics database as a ZIP archive
+ *     description: |
+ *       Streams a ZIP containing JSON snapshots, flattened CSV tables, history and
+ *       pairing child CSVs, manifest.json, and README.txt. Requires exports:admin
+ *       (FULL role). Rate-limited per user. Only one export may run at a time per
+ *       process. Optional request body may include a trimmed reason (max 500 chars).
+ *     tags: [Exports]
+ *     security:
+ *       - GoogleAuth: []
+ *     x-required-permission: exports:admin
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               reason:
+ *                 type: string
+ *                 maxLength: 500
+ *     responses:
+ *       200:
+ *         description: ZIP export generated successfully
+ *         headers:
+ *           Content-Disposition:
+ *             description: attachment filename for the ZIP
+ *             schema:
+ *               type: string
+ *           X-Export-Id:
+ *             description: UUID for this export run
+ *             schema:
+ *               type: string
+ *               format: uuid
+ *           Cache-Control:
+ *             description: no-store
+ *             schema:
+ *               type: string
+ *         content:
+ *           application/zip:
+ *             schema:
+ *               type: string
+ *               format: binary
+ *       400:
+ *         description: Invalid request body
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       401:
+ *         description: Unauthorized
+ *       403:
+ *         description: Forbidden - missing required permission
+ *       429:
+ *         description: Single-flight or rate limit
+ *         content:
+ *           application/json:
+ *             schema:
+ *               oneOf:
+ *                 - $ref: '#/components/schemas/Error'
+ *                 - $ref: '#/components/schemas/Message'
+ *       500:
+ *         description: Failed to build export
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ *       503:
+ *         description: Database session could not be established
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/Error'
+ */
+export async function exportFullData(req, res) {
+    const parsedBody = parseFullExportBody(req.body);
+    if (!parsedBody.ok) {
+        return res.status(400).json({ error: parsedBody.error });
+    }
+
+    if (fullExportInFlight) {
+        res.setHeader('Retry-After', String(SINGLE_FLIGHT_RETRY_AFTER_SECONDS));
+        return res.status(429).json({ error: FULL_EXPORT_IN_PROGRESS_ERROR });
+    }
+
+    fullExportInFlight = true;
+    const startedAt = Date.now();
+    const exportId = randomUUID();
+    const actor = fullExportActor(req);
+    const database = typeof dbName === 'string' ? dbName : '';
+    const auditBase = { exportId, actor, reason: parsedBody.reason, database };
+    let clientAborted = false;
+
+    const releaseClient = () => {
+        clientAborted = true;
+    };
+    req.once('aborted', releaseClient);
+    res.once('close', () => {
+        if (!res.writableFinished) {
+            clientAborted = true;
+        }
+    });
+
+    try {
+        await startFullDataExportAudit(auditBase);
+
+        const documents = await loadAllDocumentsForFullExport(req);
+        if (clientAborted) {
+            await finishFullDataExportAudit({
+                event: 'full_data_export_aborted',
+                ...auditBase,
+                durationMs: Date.now() - startedAt
+            });
+            return;
+        }
+
+        const exportedAt = new Date().toISOString();
+        const { files, manifest } = buildFullExportFiles({
+            documents,
+            exportId,
+            exportedAt,
+            exporterVersion: EXPORTER_VERSION,
+            actor,
+            reason: parsedBody.reason,
+            database
+        });
+
+        const zipBuffer = await buildZipBuffer(files);
+        if (clientAborted) {
+            await finishFullDataExportAudit({
+                event: 'full_data_export_aborted',
+                ...auditBase,
+                counts: manifest.counts,
+                bytesSent: zipBuffer.length,
+                durationMs: Date.now() - startedAt
+            });
+            return;
+        }
+
+        const fileName = fullExportZipFileName(new Date(exportedAt));
+        res.setHeader('Content-Type', 'application/zip');
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+        res.setHeader('X-Export-Id', exportId);
+        res.send(zipBuffer);
+
+        await finishFullDataExportAudit({
+            event: 'full_data_export_completed',
+            ...auditBase,
+            counts: manifest.counts,
+            bytesSent: zipBuffer.length,
+            durationMs: Date.now() - startedAt
+        });
+    } catch (error) {
+        const durationMs = Date.now() - startedAt;
+        const errorMessage = error instanceof Error ? error.message : String(error);
+
+        if (error instanceof DatabaseSessionError) {
+            console.error('Database session error:', errorMessage);
+            if (!res.headersSent) {
+                await finishFullDataExportAudit({
+                    event: 'full_data_export_failed',
+                    ...auditBase,
+                    error: errorMessage,
+                    durationMs
+                });
+                res.status(503).json({ error: errorMessage });
+            } else {
+                res.destroy();
+                await finishFullDataExportAudit({
+                    event: 'full_data_export_aborted',
+                    ...auditBase,
+                    error: errorMessage,
+                    durationMs
+                });
+            }
+            return;
+        }
+
+        console.error('Error building full data export:', error);
+        if (!res.headersSent) {
+            await finishFullDataExportAudit({
+                event: 'full_data_export_failed',
+                ...auditBase,
+                error: errorMessage,
+                durationMs
+            });
+            res.status(500).json({ error: errorMessage });
+        } else {
+            res.destroy();
+            await finishFullDataExportAudit({
+                event: 'full_data_export_aborted',
+                ...auditBase,
+                error: errorMessage,
+                durationMs
+            });
+        }
+    } finally {
+        fullExportInFlight = false;
+    }
+}
+
 export async function exportTourLeadCsv(req, res) {
     const flightName = getFlightName(req.query);
     if (!flightName) {

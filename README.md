@@ -79,6 +79,9 @@ Required environment variables:
 | `VERTEX_TIMEOUT_MS` | Vertex AI request timeout in ms (default `15000`) |
 | `RATE_LIMIT_AI_MAX` | Max AI requests per signed-in user per window (default `15`) |
 | `RATE_LIMIT_AI_WINDOW_MS` | Per-user AI rate limit window in ms (default `60000`) |
+| `RATE_LIMIT_FULL_EXPORT_MAX` | Max full data ZIP exports per signed-in user per window (default `2`) |
+| `RATE_LIMIT_FULL_EXPORT_WINDOW_MS` | Per-user full export rate limit window in ms (default `3600000`) |
+| `FULL_EXPORT_AUDIT_FAIL_OPEN` | When `true`, audit sink failures log `WARNING` and exports proceed; default `false` (fail-closed) |
 | `AI_DAILY_MAX_TOKENS` | Per-instance rolling UTC-day token cap for AI endpoints (default `500000`) |
 | `AI_DAILY_MAX_COST_USD` | Per-instance rolling UTC-day USD cost cap for AI endpoints (default `5.00`) |
 

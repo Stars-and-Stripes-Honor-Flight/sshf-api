@@ -329,6 +329,9 @@ gcloud run services describe sshf-api --region us-central1 --project sshf-api-de
   | `RATE_LIMIT_USER_WINDOW_MS` | `60000` | Per-user limiter window (1 minute) |
   | `RATE_LIMIT_AI_MAX` | `15` | AI search requests per signed-in user per window |
   | `RATE_LIMIT_AI_WINDOW_MS` | `60000` | Per-user AI rate limiter window (1 minute) |
+  | `RATE_LIMIT_FULL_EXPORT_MAX` | `2` | Full data ZIP exports (`POST /exports/full`) per signed-in user per window |
+  | `RATE_LIMIT_FULL_EXPORT_WINDOW_MS` | `3600000` | Per-user full export limiter window (1 hour) |
+  | `FULL_EXPORT_AUDIT_FAIL_OPEN` | `false` | When `true`, audit sink errors log `WARNING` and exports proceed |
   | `AI_SEARCH_INTERPRET_ENABLED` | `false` | Enables `POST /search/interpret` when `true` |
   | `VERTEX_PROJECT_ID` | (ADC) | GCP project ID for Vertex AI Gemini (`sshf-api-dev` / `sshf-api-prd`) |
   | `VERTEX_LOCATION` | `global` | Vertex AI location (`global` or region) |

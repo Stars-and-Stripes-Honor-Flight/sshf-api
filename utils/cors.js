@@ -24,6 +24,7 @@ export function buildCorsOptions() {
             } else {
                 callback(new Error('Not allowed by CORS'));
             }
-        }
+        },
+        exposedHeaders: ['Content-Disposition', 'X-Export-Id']
     };
 }
