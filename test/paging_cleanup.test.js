@@ -10,7 +10,7 @@
  *   limit+1 (101 at the cap). 0, "abc", "10abc", and -3 use the default 25
  *   (CouchDB limit 26).
  * - Swagger maximum is 100 on /waitlist, /recent-activity, /search,
- *   /veterans/search, and /review/applications. Version stays 2.2.0.
+ *   /veterans/search, and /review/applications. Version stays 2.3.0.
  * - all_by_phone_number2 is gone from couchdb/design/basic (23 views) and
  *   is not named under routes, models, utils, or scripts.
  *
@@ -328,10 +328,10 @@ describe('paging cleanup', () => {
             });
         }
 
-        it('keeps API version 2.2.0', () => {
+        it('keeps API version 2.3.0', () => {
             const packageJson = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
-            expect(packageJson.version).to.equal('2.2.0');
-            expect(specs.info.version).to.equal('2.2.0');
+            expect(packageJson.version).to.equal('2.3.0');
+            expect(specs.info.version).to.equal('2.3.0');
         });
     });
 
