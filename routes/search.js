@@ -172,8 +172,9 @@ async function searchByPhone(req, plan) {
  *       Searches for veterans and guardians based on provided criteria.
  *       Name searches use a case-insensitive last-name prefix on type-aware
  *       CouchDB views with exact totals and offset paging. Phone searches
- *       query scoped phone indexes, merge matches in the API, and page
- *       in memory. If status is not All, any flight filter is ignored.
+ *       query scoped phone indexes (up to 1000 rows per view read), merge
+ *       matches in the API, and page in memory. If status is not All, any
+ *       flight filter is ignored.
  *     tags: [Search]
  *     security:
  *       - GoogleAuth: []

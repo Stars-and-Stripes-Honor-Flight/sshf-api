@@ -506,7 +506,7 @@ describe('caller-controlled CouchDB page size', () => {
             expectClampedLimit(result.params, PAGE_MAX + 1, PAGE_MAX + 1);
         });
 
-        it('clamps an oversized phone search with scoped 10000-row reads', async () => {
+        it('clamps an oversized phone search with scoped 1000-row reads', async () => {
             await asCloudRun(async () => {
                 const search = `phone_num=3125551212&status=All&flight=All&limit=${OVERSIZED_LIMIT}`;
                 const query = await expressQuery(search);
@@ -529,7 +529,8 @@ describe('caller-controlled CouchDB page size', () => {
                 expect(calls[0].url).to.include('/_design/basic/_view/all_by_scope_and_phone?');
                 expect(params.get('startkey')).to.equal(JSON.stringify(['all', '', 'Veteran', 'prefix', '3125551212']));
                 expect(params.get('endkey')).to.equal(JSON.stringify(['all', '', 'Veteran', 'prefix', '3125551212\ufff0']));
-                expect(params.get('limit')).to.equal(String(PHONE_FETCH_LIMIT));
+                expect(PHONE_FETCH_LIMIT).to.equal(1000);
+                expect(params.get('limit')).to.equal('1000');
                 expect(query.limit).to.equal(OVERSIZED_LIMIT);
                 expect(res.body.rows).to.have.lengthOf(0);
             });

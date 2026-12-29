@@ -1840,6 +1840,177 @@ describe('Flight Assignments Route Handlers', () => {
             expect(saved[1].vet_type).to.equal('Gulf War');
             expect(saved[1].flight.id).to.equal('SSHF-Nov2024');
         });
+
+        it('posts deduplicated group keys to waitlist_veteran_groups and keeps matched group members together', async () => {
+            req.body.veteranCount = 3;
+            global.fetch.onCall(0).resolves({
+                ok: true,
+                json: async () => mockFlightDoc
+            });
+            global.fetch.onCall(1).resolves({
+                ok: true,
+                json: async () => ({
+                    rows: [
+                        {
+                            id: 'vet-a1',
+                            value: 'GroupA',
+                            doc: {
+                                _id: 'vet-a1',
+                                _rev: '1-a1',
+                                type: 'Veteran',
+                                flight: { id: 'None', group: 'GroupA', history: [] },
+                                guardian: { id: '' },
+                                metadata: {}
+                            }
+                        },
+                        {
+                            id: 'vet-a2',
+                            value: 'GroupA',
+                            doc: {
+                                _id: 'vet-a2',
+                                _rev: '1-a2',
+                                type: 'Veteran',
+                                flight: { id: 'None', group: 'GroupA', history: [] },
+                                guardian: { id: '' },
+                                metadata: {}
+                            }
+                        },
+                        {
+                            id: 'vet-b1',
+                            value: 'GroupB',
+                            doc: {
+                                _id: 'vet-b1',
+                                _rev: '1-b1',
+                                type: 'Veteran',
+                                flight: { id: 'None', group: 'GroupB', history: [] },
+                                guardian: { id: '' },
+                                metadata: {}
+                            }
+                        }
+                    ]
+                })
+            });
+            global.fetch.onCall(2).resolves({
+                ok: true,
+                json: async () => ({
+                    rows: [
+                        {
+                            key: 'GroupA',
+                            id: 'vet-a1',
+                            doc: {
+                                _id: 'vet-a1',
+                                _rev: '1-a1',
+                                type: 'Veteran',
+                                flight: { id: 'None', group: 'GroupA', history: [] },
+                                guardian: { id: '' },
+                                metadata: {}
+                            }
+                        },
+                        {
+                            key: 'GroupA',
+                            id: 'vet-a3',
+                            doc: {
+                                _id: 'vet-a3',
+                                _rev: '1-a3',
+                                type: 'Veteran',
+                                flight: { id: 'None', group: 'GroupA', history: [] },
+                                guardian: { id: '' },
+                                metadata: {}
+                            }
+                        },
+                        {
+                            key: 'GroupB',
+                            id: 'vet-b2-assigned',
+                            doc: {
+                                _id: 'vet-b2-assigned',
+                                _rev: '1-b2',
+                                type: 'Veteran',
+                                flight: { id: 'OtherFlight', group: 'GroupB', history: [] },
+                                guardian: { id: '' },
+                                metadata: {}
+                            }
+                        },
+                        {
+                            key: 'GroupB',
+                            id: 'vet-b3',
+                            doc: {
+                                _id: 'vet-b3',
+                                _rev: '1-b3',
+                                type: 'Veteran',
+                                flight: { id: 'None', group: 'GroupB', history: [] },
+                                guardian: { id: '' },
+                                metadata: {}
+                            }
+                        }
+                    ]
+                })
+            });
+            for (let callIndex = 3; callIndex <= 7; callIndex += 1) {
+                global.fetch.onCall(callIndex).resolves({
+                    ok: true,
+                    json: async () => ({ ok: true })
+                });
+            }
+
+            await addVeteransToFlight(req, res);
+
+            expect(res.status.called).to.equal(false);
+            const response = res.json.firstCall.args[0];
+            expect(response.added.veterans).to.equal(5);
+            expect(response.errors).to.deep.equal([]);
+
+            const [groupsUrl, groupsOptions] = global.fetch.getCall(2).args;
+            const parsedGroupsUrl = new URL(String(groupsUrl));
+            expect(parsedGroupsUrl.pathname).to.match(/\/_design\/basic\/_view\/waitlist_veteran_groups$/);
+            expect(Object.fromEntries(parsedGroupsUrl.searchParams.entries())).to.deep.equal({
+                descending: 'false',
+                include_docs: 'true'
+            });
+            expect(groupsOptions.method).to.equal('POST');
+            expect(groupsOptions.headers['Content-Type']).to.equal('application/json');
+            expect(JSON.parse(groupsOptions.body)).to.deep.equal({
+                keys: ['GroupA', 'GroupB']
+            });
+
+            const savedIds = [3, 4, 5, 6, 7].map((index) => JSON.parse(global.fetch.getCall(index).args[1].body)._id);
+            expect(savedIds).to.deep.equal(['vet-a1', 'vet-a2', 'vet-b1', 'vet-a3', 'vet-b3']);
+        });
+
+        it('does not query waitlist_veteran_groups when no selected veterans have a group', async () => {
+            req.body.veteranCount = 1;
+            global.fetch.onCall(0).resolves({
+                ok: true,
+                json: async () => mockFlightDoc
+            });
+            global.fetch.onCall(1).resolves({
+                ok: true,
+                json: async () => ({
+                    rows: [{
+                        id: 'vet-solo',
+                        value: '',
+                        doc: {
+                            _id: 'vet-solo',
+                            _rev: '1-solo',
+                            type: 'Veteran',
+                            flight: { id: 'None', group: '', history: [] },
+                            guardian: { id: '' },
+                            metadata: {}
+                        }
+                    }]
+                })
+            });
+            global.fetch.onCall(2).resolves({
+                ok: true,
+                json: async () => ({ ok: true })
+            });
+
+            await addVeteransToFlight(req, res);
+
+            expect(res.status.called).to.equal(false);
+            expect(global.fetch.callCount).to.equal(3);
+            const calledUrls = global.fetch.getCalls().map((call) => String(call.args[0]));
+            expect(calledUrls.some((url) => url.includes('waitlist_veteran_groups'))).to.equal(false);
+        });
     });
 });
 

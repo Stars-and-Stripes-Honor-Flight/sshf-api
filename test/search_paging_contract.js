@@ -32,7 +32,7 @@ import { QueryRequest } from '../models/query_request.js';
 
 export const PERSON_TYPES = ['Veteran', 'Guardian'];
 export const ANY_TYPE = '*';
-export const PHONE_FETCH_LIMIT = 10000;
+export const PHONE_FETCH_LIMIT = 1000;
 export const PHONE_VIEW = 'all_by_scope_and_phone';
 
 export const TYPE_ERROR = 'Validation failed: type must be Veteran or Guardian';
