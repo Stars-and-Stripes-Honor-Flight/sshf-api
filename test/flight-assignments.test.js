@@ -1960,9 +1960,12 @@ describe('Flight Assignments Route Handlers', () => {
             expect(response.errors).to.deep.equal([]);
 
             const [groupsUrl, groupsOptions] = global.fetch.getCall(2).args;
-            const parsedGroupsUrl = new URL(String(groupsUrl));
-            expect(parsedGroupsUrl.pathname).to.match(/\/_design\/basic\/_view\/waitlist_veteran_groups$/);
-            expect(Object.fromEntries(parsedGroupsUrl.searchParams.entries())).to.deep.equal({
+            const groupsUrlText = String(groupsUrl);
+            const queryIndex = groupsUrlText.indexOf('?');
+            expect(queryIndex).to.be.greaterThan(-1);
+            expect(groupsUrlText.slice(0, queryIndex)).to.match(/\/_design\/basic\/_view\/waitlist_veteran_groups$/);
+            const groupsQuery = new URLSearchParams(groupsUrlText.slice(queryIndex + 1));
+            expect(Object.fromEntries(groupsQuery.entries())).to.deep.equal({
                 descending: 'false',
                 include_docs: 'true'
             });
