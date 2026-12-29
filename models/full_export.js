@@ -98,6 +98,14 @@ function escapeCsvField(text) {
     return value;
 }
 
+/**
+ * @param {string[]} headers
+ * @returns {string}
+ */
+export function serializeCsvHeaderLine(headers) {
+    return headers.map(escapeCsvField).join(',');
+}
+
 function deepClone(value) {
     return JSON.parse(JSON.stringify(value));
 }
@@ -510,9 +518,10 @@ export function buildParentCsvRow(doc, docType, headers, warnings, csvPath) {
         if (headers.includes(key)) {
             continue;
         }
-        warnings.push(
-            `${csvPath} omitted column ${key} discovered after header discovery`
-        );
+        const warning = `${csvPath} omitted column ${key} discovered after header discovery`;
+        if (!warnings.includes(warning)) {
+            warnings.push(warning);
+        }
     }
     return row;
 }

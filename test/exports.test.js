@@ -910,11 +910,9 @@ describe('POST /exports/full', () => {
                 }).catch(reject);
             });
             releaseFirst();
-            for (let i = 0; i < 10; i += 1) {
-                await new Promise((resolve) => {
-                    setImmediate(resolve);
-                });
-            }
+            const exportMod = await import('../routes/exports.js');
+            expect(exportMod.waitUntilFullExportIdle, 'waitUntilFullExportIdle').to.be.a('function');
+            await exportMod.waitUntilFullExportIdle();
 
             global.fetch.callsFake(async () => allDocsResponse([
                 allDocsRow(docs.veteran._id, docs.veteran)

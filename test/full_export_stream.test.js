@@ -726,11 +726,9 @@ describe('POST /exports/full streaming', function () {
 
                 const fetchesAtAbort = allDocsCalls().length;
                 releaseStall();
-                for (let i = 0; i < 20; i += 1) {
-                    await new Promise((resolve) => {
-                        setImmediate(resolve);
-                    });
-                }
+                const exportMod = await import('../routes/exports.js');
+                expect(exportMod.waitUntilFullExportIdle, 'waitUntilFullExportIdle').to.be.a('function');
+                await exportMod.waitUntilFullExportIdle();
                 fetchesAfterAbort = allDocsCalls().length;
                 expect(
                     fetchesAfterAbort,
@@ -743,6 +741,186 @@ describe('POST /exports/full streaming', function () {
                 expect(isCompleteZip(recovered.buf)).to.equal(true);
             } finally {
                 releaseStall();
+            }
+        });
+    });
+
+    it('destroys the client connection after a mid-stream CouchDB error instead of finishing HTTP 200', async () => {
+        const pages = multiPageRows({ pageCount: 2 });
+        let scan = 0;
+
+        global.fetch.callsFake(async (url) => {
+            const params = new URLSearchParams(String(url).split('?')[1] || '');
+            if (!params.get('startkey')) {
+                scan += 1;
+            }
+            if (scan >= 2) {
+                return {
+                    ok: false,
+                    status: 500,
+                    json: async () => ({ error: 'server_error', reason: 'write pass failed' })
+                };
+            }
+            const index = pageIndexForUrl(url, pages);
+            return allDocsResponse(pages[index]);
+        });
+
+        await withFullExportServer(async (port) => {
+            const failed = await requestExport(port);
+            expect(failed.ended, 'must not complete the HTTP response after a partial ZIP').to.equal(false);
+            expect(
+                failed.aborted || failed.error || failed.status === null,
+                'client must see a connection abort or error, not a finished 200'
+            ).to.equal(true);
+            expect(isCompleteZip(failed.buf), 'must not emit a valid-looking truncated ZIP').to.equal(false);
+        });
+    });
+
+    it('records per-file manifest records from the pass that wrote each file', async () => {
+        let scan = 0;
+        const first = veteranDoc('vet-fixture-1');
+        const second = veteranDoc('vet-fixture-2');
+
+        global.fetch.callsFake(async (url) => {
+            const params = new URLSearchParams(String(url).split('?')[1] || '');
+            expect(String(url)).to.include('/_all_docs');
+            if (!params.get('startkey')) {
+                scan += 1;
+            }
+            // Scan 1 discovery and scan 2 json/veterans.json see one veteran.
+            // Later CSV scans see two veterans.
+            const docs = scan <= 2 ? [first] : [first, second];
+            return allDocsResponse(docs.map((doc) => allDocsRow(doc._id, doc)));
+        });
+
+        await withFullExportServer(async (port) => {
+            const response = await requestExport(port);
+            expect(response.status).to.equal(200);
+            const { entries } = readZipDirectory(response.buf);
+            const veteransJson = JSON.parse(entries['json/veterans.json'].toString('utf8'));
+            const csvRows = entries['csv/veterans.csv'].toString('utf8').trimEnd().split('\n').length - 1;
+            const manifest = JSON.parse(entries['manifest.json'].toString('utf8'));
+            const jsonFile = manifest.files.find((file) => file.path === 'json/veterans.json');
+            const csvFile = manifest.files.find((file) => file.path === 'csv/veterans.csv');
+
+            expect(veteransJson).to.have.length(1);
+            expect(csvRows).to.equal(2);
+            expect(manifest.counts.veterans).to.equal(veteransJson.length);
+            expect(jsonFile.records).to.equal(veteransJson.length);
+            expect(csvFile.records).to.equal(csvRows);
+        });
+    });
+
+    it('records each omitted drift column once per CSV file', async () => {
+        const pass1 = [
+            veteranDoc('vet-fixture-1'),
+            veteranDoc('vet-fixture-2')
+        ];
+        const pass2 = [
+            veteranDoc('vet-fixture-1', { late_only_field: 'appeared-later' }),
+            veteranDoc('vet-fixture-2', { late_only_field: 'appeared-later' })
+        ];
+        let scan = 0;
+
+        global.fetch.callsFake(async (url) => {
+            const params = new URLSearchParams(String(url).split('?')[1] || '');
+            if (!params.get('startkey')) {
+                scan += 1;
+            }
+            const docs = scan <= 1 ? pass1 : pass2;
+            return allDocsResponse(docs.map((doc) => allDocsRow(doc._id, doc)));
+        });
+
+        await withFullExportServer(async (port) => {
+            const response = await requestExport(port);
+            expect(response.status).to.equal(200);
+            const { entries } = readZipDirectory(response.buf);
+            const manifest = JSON.parse(entries['manifest.json'].toString('utf8'));
+            const lateWarnings = manifest.warnings.filter((warning) => (
+                warning.includes('csv/veterans.csv') && warning.includes('late_only_field')
+            ));
+            expect(lateWarnings).to.have.length(1);
+        });
+    });
+
+    it('holds the single-flight lock until abort teardown finishes', async () => {
+        const docs = fixtureDocs();
+        let releaseFirstFetch;
+        const firstFetchGate = new Promise((resolve) => {
+            releaseFirstFetch = resolve;
+        });
+        let firstFetchStarted;
+        const firstFetchStartedGate = new Promise((resolve) => {
+            firstFetchStarted = resolve;
+        });
+        let releaseFinish;
+        const finishGate = new Promise((resolve) => {
+            releaseFinish = resolve;
+        });
+        let finishStarted;
+        const finishStartedGate = new Promise((resolve) => {
+            finishStarted = resolve;
+        });
+        const audit = await import('../utils/export_audit.js');
+        audit.registerExportAuditSink({
+            name: 'hold-finish',
+            async recordStart() {},
+            async recordFinish() {
+                finishStarted();
+                await finishGate;
+            }
+        });
+
+        let firstFetch = true;
+        global.fetch.callsFake(async () => {
+            if (firstFetch) {
+                firstFetch = false;
+                firstFetchStarted();
+                await firstFetchGate;
+            }
+            return allDocsResponse([
+                allDocsRow(docs.veteran._id, docs.veteran)
+            ]);
+        });
+
+        await withFullExportServer(async (port) => {
+            try {
+                await new Promise((resolve, reject) => {
+                    const req = http.request({
+                        hostname: '127.0.0.1',
+                        port,
+                        method: 'POST',
+                        path: '/exports/full',
+                        headers: { 'Content-Type': 'application/json' }
+                    });
+                    req.on('error', () => resolve());
+                    req.write('{}');
+                    req.end();
+                    firstFetchStartedGate.then(() => {
+                        req.destroy();
+                        resolve();
+                    }).catch(reject);
+                });
+                await finishStartedGate;
+
+                const blocked = await requestExport(port);
+                expect(blocked.status, 'retry must wait until abort teardown releases the lock').to.equal(429);
+                expect(parseJsonBody(blocked.buf)).to.deep.equal({
+                    error: 'A full data export is already in progress. Please try again shortly.'
+                });
+
+                releaseFinish();
+                releaseFirstFetch();
+                const exportMod = await import('../routes/exports.js');
+                expect(exportMod.waitUntilFullExportIdle, 'waitUntilFullExportIdle').to.be.a('function');
+                await exportMod.waitUntilFullExportIdle();
+
+                const recovered = await requestExport(port);
+                expect(recovered.status).to.equal(200);
+                expect(isCompleteZip(recovered.buf)).to.equal(true);
+            } finally {
+                releaseFirstFetch();
+                releaseFinish();
             }
         });
     });

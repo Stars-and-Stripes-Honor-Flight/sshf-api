@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { PassThrough, Readable } from 'node:stream';
 import { finished } from 'node:stream/promises';
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import yazl from 'yazl';
 import { VIEW_PAGE_SIZE } from './exact_view.js';
 import {
@@ -14,7 +15,8 @@ import {
     discoveryParentCsvHeaders,
     documentExportBucket,
     extractChildRowsForDocument,
-    serializeCsvDataRows
+    serializeCsvDataRows,
+    serializeCsvHeaderLine
 } from '../models/full_export.js';
 
 class FullExportLoadError extends Error {
@@ -32,6 +34,13 @@ function shouldExportDocument(row) {
     return Boolean(doc) && doc._deleted !== true;
 }
 
+function isAbortLike(error, abortSignal) {
+    return Boolean(abortSignal?.aborted)
+        || error?.code === 'CLIENT_ABORTED'
+        || error?.name === 'AbortError'
+        || error?.code === 'ABORT_ERR';
+}
+
 /**
  * @param {object} req
  * @param {object} context
@@ -42,7 +51,8 @@ async function* iterateAllDocs(req, context) {
         dbUrl,
         dbName,
         shouldContinue,
-        getResponseErrorMessage
+        getResponseErrorMessage,
+        abortSignal
     } = context;
     let startkey = null;
     let pageIndex = 0;
@@ -60,10 +70,19 @@ async function* iterateAllDocs(req, context) {
             params.set('skip', '1');
         }
 
-        const response = await waitUnlessAborted(
-            dbFetch(req, `${dbUrl}/${dbName}/_all_docs?${params.toString()}`),
-            shouldContinue
-        );
+        const fetchOptions = abortSignal ? { signal: abortSignal } : {};
+        let response;
+        try {
+            response = await waitUnlessAborted(
+                dbFetch(req, `${dbUrl}/${dbName}/_all_docs?${params.toString()}`, fetchOptions),
+                abortSignal
+            );
+        } catch (error) {
+            if (isAbortLike(error, abortSignal) || !shouldContinue()) {
+                throw clientAbortError();
+            }
+            throw error;
+        }
         if (!shouldContinue()) {
             throw clientAbortError();
         }
@@ -93,61 +112,33 @@ async function* iterateAllDocs(req, context) {
         }
         startkey = rows[rows.length - 1].id;
         if (pageIndex > 1) {
-            for (let pause = 0; pause < 3; pause += 1) {
-                if (!shouldContinue()) {
-                    throw clientAbortError();
-                }
-                await new Promise((resolve) => setImmediate(resolve));
+            // Yield so a client disconnect already queued on the socket can
+            // run before the next _all_docs page fetch. This is not a poll.
+            await yieldToEventLoop();
+            await yieldToEventLoop();
+            if (!shouldContinue()) {
+                throw clientAbortError();
             }
         }
     }
 }
 
-async function writeZipBufferEntry(zipfile, metadataPath, body) {
-    const buf = Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8');
-    return new Promise((resolve, reject) => {
-        const onError = (error) => reject(error);
-        zipfile.on('error', onError);
-        zipfile.addBuffer(buf, metadataPath);
-        queueMicrotask(() => {
-            zipfile.removeListener('error', onError);
-            resolve({
-                path: metadataPath,
-                bytes: buf.length,
-                sha256: createHash('sha256').update(buf).digest('hex'),
-                records: metadataPath === 'README.txt' ? 0 : undefined
-            });
-        });
-    });
-}
-
-async function writeZipStringEntry(zipfile, metadataPath, text) {
-    return writeZipBufferEntry(zipfile, metadataPath, Buffer.from(text, 'utf8'));
-}
-
-async function writeZipGeneratorEntry(zipfile, metadataPath, generatorFactory, shouldContinue) {
-    const hash = createHash('sha256');
-    let bytes = 0;
-    const entryStream = new PassThrough();
-
-    const readable = Readable.from((async function* () {
-        for await (const chunk of generatorFactory()) {
-            if (!shouldContinue()) {
-                throw clientAbortError();
-            }
-            const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-            hash.update(buf);
-            bytes += buf.length;
-            yield buf;
-        }
-    })());
-
-    readable.pipe(entryStream);
-
+function settleZipEntryWrite({
+    zipfile,
+    readable,
+    entryStream,
+    abortSignal,
+    onSuccess
+}) {
     return new Promise((resolve, reject) => {
         let settled = false;
         const cleanup = () => {
             zipfile.removeListener('error', onZipError);
+            entryStream.removeListener('end', onEnd);
+            entryStream.removeListener('close', onClose);
+            if (abortSignal && onAbort) {
+                abortSignal.removeEventListener('abort', onAbort);
+            }
         };
         const finish = (error, result) => {
             if (settled) {
@@ -165,28 +156,100 @@ async function writeZipGeneratorEntry(zipfile, metadataPath, generatorFactory, s
         };
 
         const onZipError = (err) => finish(err);
+        const onEnd = () => finish(null, onSuccess());
+        const onClose = () => {
+            if (!settled) {
+                finish(abortSignal?.aborted ? clientAbortError() : new Error('ZIP entry stream closed before completion'));
+            }
+        };
+        const onAbort = () => finish(clientAbortError());
+
         zipfile.once('error', onZipError);
         readable.on('error', finish);
         entryStream.on('error', finish);
-        zipfile.addReadStream(entryStream, metadataPath);
-        entryStream.on('end', () => {
-            finish(null, {
-                path: metadataPath,
-                bytes,
-                sha256: hash.digest('hex')
-            });
-        });
+        entryStream.on('end', onEnd);
+        entryStream.on('close', onClose);
+        if (abortSignal) {
+            if (abortSignal.aborted) {
+                finish(clientAbortError());
+                return;
+            }
+            abortSignal.addEventListener('abort', onAbort, { once: true });
+        }
+        zipfile.addReadStream(entryStream, readable.metadataPath);
     });
 }
 
-function serializeCsvHeaderLine(headers) {
-    return headers.map((header) => {
-        const value = String(header);
-        if (/[",\n\r\t]/.test(value)) {
-            return `"${value.replace(/"/g, '""')}"`;
+async function writeZipBufferEntry(zipfile, metadataPath, body, abortSignal) {
+    const buf = Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8');
+    const hash = createHash('sha256');
+    let bytes = 0;
+    const entryStream = new PassThrough();
+    const readable = Readable.from((async function* () {
+        hash.update(buf);
+        bytes += buf.length;
+        yield buf;
+    })());
+    readable.metadataPath = metadataPath;
+
+    readable.pipe(entryStream);
+
+    return settleZipEntryWrite({
+        zipfile,
+        readable,
+        entryStream,
+        abortSignal,
+        onSuccess: () => ({
+            path: metadataPath,
+            bytes,
+            sha256: hash.digest('hex'),
+            records: metadataPath === 'README.txt' ? 0 : undefined
+        })
+    });
+}
+
+async function writeZipStringEntry(zipfile, metadataPath, text, abortSignal) {
+    return writeZipBufferEntry(zipfile, metadataPath, Buffer.from(text, 'utf8'), abortSignal);
+}
+
+async function writeZipGeneratorEntry(zipfile, metadataPath, generatorFactory, shouldContinue, abortSignal) {
+    const hash = createHash('sha256');
+    let bytes = 0;
+    const entryStream = new PassThrough();
+
+    const readable = Readable.from((async function* () {
+        for await (const chunk of generatorFactory()) {
+            if (!shouldContinue()) {
+                throw clientAbortError();
+            }
+            const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+            hash.update(buf);
+            bytes += buf.length;
+            yield buf;
         }
-        return value;
-    }).join(',');
+    })());
+    readable.metadataPath = metadataPath;
+
+    readable.pipe(entryStream);
+
+    return settleZipEntryWrite({
+        zipfile,
+        readable,
+        entryStream,
+        abortSignal,
+        onSuccess: () => ({
+            path: metadataPath,
+            bytes,
+            sha256: hash.digest('hex')
+        })
+    });
+}
+
+function recordOmittedColumnWarning(warnings, csvPath, key) {
+    const warning = `${csvPath} omitted column ${key} discovered after header discovery`;
+    if (!warnings.includes(warning)) {
+        warnings.push(warning);
+    }
 }
 
 function alignChildRow(row, headers, fixedHeaders, warnings, csvPath) {
@@ -198,9 +261,7 @@ function alignChildRow(row, headers, fixedHeaders, warnings, csvPath) {
         if (headers.includes(key) || fixedHeaders.includes(key)) {
             continue;
         }
-        warnings.push(
-            `${csvPath} omitted column ${key} discovered after header discovery`
-        );
+        recordOmittedColumnWarning(warnings, csvPath, key);
     }
     return aligned;
 }
@@ -211,22 +272,29 @@ function clientAbortError() {
     return err;
 }
 
-async function waitUnlessAborted(promise, shouldContinue) {
-    let timer;
+async function waitUnlessAborted(promise, abortSignal) {
+    // Always observe the fetch so a raced abort cannot surface as an
+    // unhandled rejection after this waiter has already settled.
+    void Promise.resolve(promise).then(() => {}, () => {});
+
+    if (abortSignal?.aborted) {
+        throw clientAbortError();
+    }
+    if (!abortSignal) {
+        return promise;
+    }
+
+    let onAbort;
     const aborted = new Promise((_, reject) => {
-        const tick = () => {
-            if (!shouldContinue()) {
-                reject(clientAbortError());
-                return;
-            }
-            timer = setImmediate(tick);
-        };
-        timer = setImmediate(tick);
+        onAbort = () => reject(clientAbortError());
+        abortSignal.addEventListener('abort', onAbort, { once: true });
     });
     try {
         return await Promise.race([promise, aborted]);
     } finally {
-        clearImmediate(timer);
+        if (onAbort) {
+            abortSignal.removeEventListener('abort', onAbort);
+        }
     }
 }
 
@@ -248,6 +316,7 @@ export async function streamFullExportZip({
     actor,
     reason,
     database,
+    abortSignal,
     onStreamStart,
     onRegisterAbort
 }) {
@@ -257,7 +326,8 @@ export async function streamFullExportZip({
         dbUrl,
         dbName,
         shouldContinue,
-        getResponseErrorMessage
+        getResponseErrorMessage,
+        abortSignal
     };
 
     for await (const doc of iterateAllDocs(req, iterContext)) {
@@ -314,7 +384,7 @@ export async function streamFullExportZip({
     };
     const fileEntries = [];
 
-    async function* jsonArrayChunks(filterBucket) {
+    async function* jsonArrayChunks(filterBucket, counter) {
         yield Buffer.from('[');
         let first = true;
         for await (const doc of iterateAllDocs(req, iterContext)) {
@@ -330,10 +400,12 @@ export async function streamFullExportZip({
                     continue;
                 }
                 writtenCounts.other += 1;
+                counter.records += 1;
             } else if (bucket !== filterBucket) {
                 continue;
             } else {
                 writtenCounts[bucket] += 1;
+                counter.records += 1;
             }
             if (!first) {
                 yield Buffer.from(',');
@@ -344,7 +416,7 @@ export async function streamFullExportZip({
         yield Buffer.from(']\n');
     }
 
-    async function* csvParentChunks(bucket, csvPath, docType) {
+    async function* csvParentChunks(bucket, csvPath, docType, counter) {
         const headers = discoveryParentCsvHeaders(discovery, bucket);
         yield Buffer.from(`${serializeCsvHeaderLine(headers)}\n`);
         for await (const doc of iterateAllDocs(req, iterContext)) {
@@ -352,11 +424,12 @@ export async function streamFullExportZip({
                 continue;
             }
             const row = buildParentCsvRow(doc, docType, headers, warnings, csvPath);
+            counter.records += 1;
             yield Buffer.from(serializeCsvDataRows(headers, [row]));
         }
     }
 
-    async function* csvChildChunks(docType, filterBucket, fixedHeaders, extraSet, csvPath, countKey, rowKind) {
+    async function* csvChildChunks(docType, filterBucket, fixedHeaders, extraSet, csvPath, countKey, rowKind, counter) {
         const headers = discoveryChildCsvHeaders(fixedHeaders, extraSet);
         yield Buffer.from(`${serializeCsvHeaderLine(headers)}\n`);
         for await (const doc of iterateAllDocs(req, iterContext)) {
@@ -367,10 +440,25 @@ export async function streamFullExportZip({
             const list = rowKind === 'pairings' ? extracted.pairingRows : extracted.historyRows;
             for (const row of list) {
                 writtenCounts[countKey] += 1;
+                counter.records += 1;
                 const aligned = alignChildRow(row, headers, fixedHeaders, warnings, csvPath);
                 yield Buffer.from(serializeCsvDataRows(headers, [aligned]));
             }
         }
+    }
+
+    async function writeCountedEntry(metadataPath, generatorFactory) {
+        const counter = { records: 0 };
+        const entry = await writeZipGeneratorEntry(
+            zipfile,
+            metadataPath,
+            () => generatorFactory(counter),
+            shouldContinue,
+            abortSignal
+        );
+        entry.records = counter.records;
+        fileEntries.push(entry);
+        return entry;
     }
 
     async function ensureContinue() {
@@ -386,36 +474,21 @@ export async function streamFullExportZip({
             ['json/flights.json', 'flights']
         ]) {
             await ensureContinue();
-            const entry = await writeZipGeneratorEntry(
-                zipfile,
-                path,
-                () => jsonArrayChunks(bucket),
-                shouldContinue
-            );
-            entry.records = writtenCounts[bucket];
-            fileEntries.push(entry);
+            await writeCountedEntry(path, (counter) => jsonArrayChunks(bucket, counter));
         }
 
         if (discovery.hasOther) {
             await ensureContinue();
-            const otherJson = await writeZipGeneratorEntry(
-                zipfile,
+            await writeCountedEntry(
                 'json/other.json',
-                () => jsonArrayChunks('other'),
-                shouldContinue
+                (counter) => jsonArrayChunks('other', counter)
             );
-            otherJson.records = writtenCounts.other;
-            fileEntries.push(otherJson);
 
             await ensureContinue();
-            const otherCsv = await writeZipGeneratorEntry(
-                zipfile,
+            await writeCountedEntry(
                 'csv/other.csv',
-                () => csvParentChunks('other', 'csv/other.csv', 'Other'),
-                shouldContinue
+                (counter) => csvParentChunks('other', 'csv/other.csv', 'Other', counter)
             );
-            otherCsv.records = writtenCounts.other;
-            fileEntries.push(otherCsv);
         }
 
         for (const [path, bucket, docType] of [
@@ -424,71 +497,55 @@ export async function streamFullExportZip({
             ['csv/flights.csv', 'flights', 'Flight']
         ]) {
             await ensureContinue();
-            const entry = await writeZipGeneratorEntry(
-                zipfile,
-                path,
-                () => csvParentChunks(bucket, path, docType),
-                shouldContinue
-            );
-            entry.records = writtenCounts[bucket];
-            fileEntries.push(entry);
+            await writeCountedEntry(path, (counter) => csvParentChunks(bucket, path, docType, counter));
         }
 
         await ensureContinue();
-        const veteranHistoryEntry = await writeZipGeneratorEntry(
-            zipfile,
+        await writeCountedEntry(
             'csv/veteran_history.csv',
-            () => csvChildChunks(
+            (counter) => csvChildChunks(
                 'Veteran',
                 'veterans',
                 ['parent_id', 'history_source', 'entry_index'],
                 discovery.veteranHistoryExtras,
                 'csv/veteran_history.csv',
                 'veteranHistoryRows',
-                'history'
-            ),
-            shouldContinue
+                'history',
+                counter
+            )
         );
-        veteranHistoryEntry.records = writtenCounts.veteranHistoryRows;
-        fileEntries.push(veteranHistoryEntry);
 
         await ensureContinue();
-        const guardianHistoryEntry = await writeZipGeneratorEntry(
-            zipfile,
+        await writeCountedEntry(
             'csv/guardian_history.csv',
-            () => csvChildChunks(
+            (counter) => csvChildChunks(
                 'Guardian',
                 'guardians',
                 ['parent_id', 'history_source', 'entry_index'],
                 discovery.guardianHistoryExtras,
                 'csv/guardian_history.csv',
                 'guardianHistoryRows',
-                'history'
-            ),
-            shouldContinue
+                'history',
+                counter
+            )
         );
-        guardianHistoryEntry.records = writtenCounts.guardianHistoryRows;
-        fileEntries.push(guardianHistoryEntry);
 
         await ensureContinue();
-        const pairingsEntry = await writeZipGeneratorEntry(
-            zipfile,
+        await writeCountedEntry(
             'csv/guardian_pairings.csv',
-            () => csvChildChunks(
+            (counter) => csvChildChunks(
                 'Guardian',
                 'guardians',
                 ['guardian_id', 'pairing_index'],
                 discovery.guardianPairingExtras,
                 'csv/guardian_pairings.csv',
                 'guardianPairingRows',
-                'pairings'
-            ),
-            shouldContinue
+                'pairings',
+                counter
+            )
         );
-        pairingsEntry.records = writtenCounts.guardianPairingRows;
-        fileEntries.push(pairingsEntry);
 
-        fileEntries.push(await writeZipStringEntry(zipfile, 'README.txt', buildFullExportReadme()));
+        fileEntries.push(await writeZipStringEntry(zipfile, 'README.txt', buildFullExportReadme(), abortSignal));
 
         const parentHeaderMap = {
             'csv/veterans.csv': discoveryParentCsvHeaders(discovery, 'veterans'),
@@ -513,7 +570,7 @@ export async function streamFullExportZip({
             warnings
         });
         const manifestBody = `${JSON.stringify(manifest, null, 2)}\n`;
-        await writeZipStringEntry(zipfile, 'manifest.json', manifestBody);
+        await writeZipStringEntry(zipfile, 'manifest.json', manifestBody, abortSignal);
 
         const outputFinished = finished(zipfile.outputStream);
         zipfile.end();

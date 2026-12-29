@@ -462,7 +462,7 @@ without crashing the process (since response bytes may already be sent).
 | File | Change |
 |---|---|
 | `models/full_export.js` | New pure module: partitioning, dot-path flattener, 2-pass header discovery, child-table extractors, RFC 4180 + formula-safe CSV serializer, `manifest.json` & `README.txt` builders |
-| `utils/export_archive.js` | ZIP helper with `yazl`. Streaming Phase 2 pipes entries to the response instead of concatenating a whole-archive `Buffer`. |
+| `utils/stream_full_export.js` | Streams ZIP entries with `yazl` to the response. The unused whole-archive `buildZipBuffer` helper is not part of the streaming path. |
 | `utils/export_audit.js` | New helper: Cloud Logging `NOTICE` emitter, sink registry, two-phase lifecycle, fail-closed/fail-open handling |
 | `utils/permissions.js` | Add `exports:admin` to `FULL_ONLY_PERMISSIONS` and `'POST /exports/full'` to `ROUTE_PERMISSIONS` |
 | `utils/rate_limit.js` | Add `readFullExportRateLimitConfig()` |
@@ -737,6 +737,8 @@ Pinned rule:
 - Record each omitted column on `manifest.warnings` as a string that
   names the file and column, for example
   `csv/veterans.csv omitted column late_only_field discovered after header discovery`.
+  Record that warning once per file and column, even if later rows in
+  the same write pass omit the same column again.
   Omit `warnings` (or leave it empty) when nothing was dropped, so a
   stable snapshot still matches the v2.3.0 manifest fields.
 - JSON entries write the raw documents seen in that entry's write pass,
@@ -744,8 +746,16 @@ Pinned rule:
 - Archive membership (whether `json/other.json` and `csv/other.csv`
   exist) is decided in pass 1. Other-typed documents seen only in a
   write pass are skipped and noted on `manifest.warnings`.
-- `manifest.counts` and each `files[].records` value reflect what was
-  actually written, not the pass-1 discovery counts.
+- Count records in the pass that actually writes each file and store
+  that number on the matching `files[]` entry. A CSV file may therefore
+  report a different `records` value than the JSON array for the same
+  type when the database changes between write passes.
+- Keep top-level `manifest.counts` consistent with what was written:
+  `veterans`, `guardians`, `flights`, and `other` equal the number of
+  documents written to the corresponding `json/*.json` arrays;
+  `veteranHistoryRows`, `guardianHistoryRows`, and `guardianPairingRows`
+  equal the rows written to the corresponding child CSV files. Do not
+  copy pass-1 discovery counts into the manifest.
 
 ### 12.4 Headers, errors, abort, and lock
 
@@ -754,10 +764,16 @@ Pinned rule:
 - Errors before the first byte keep JSON `400` / `403` / `429` / `500` /
   `503`.
 - After bytes are sent, abort with `res.destroy()`. Never finish a
-  valid-looking truncated ZIP (no central-directory end record).
+  valid-looking truncated ZIP (no central-directory end record) and
+  never `res.end()` a partial archive.
 - Log `full_data_export_aborted` or `full_data_export_failed`.
-- Release the single-flight lock in `finally`, including client abort
-  and mid-stream failure.
+- Use one abort/teardown path for request abort, response close,
+  response error, and a destroyed socket.
+- Cancel an in-flight `_all_docs` fetch with `AbortSignal` on client
+  abort. `dbFetch` forwards that signal and does not retry after abort.
+- Do not release the single-flight lock when abort is detected. Release
+  it in `finally` after the pipeline has torn down, and only if this
+  request still owns the lock.
 - Client abort mid-stream stops further `_all_docs` page fetches.
 
 ### 12.5 Cloud Run memory (default 512 MiB)
