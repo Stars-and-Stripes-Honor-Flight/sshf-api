@@ -619,6 +619,14 @@ Approved by the maintainer on 2026-12-28:
   `origin/85-api-database-update-full-export-functions` and updated with
   A–C and the review corrections. Do not merge that branch.
 
+Rejected by the maintainer on 2027-01-01:
+
+- **E. DECIDED. No ZIP encryption.** ZipCrypto is weak (the bundled
+  `README.txt` is known plaintext). AES-256 ZIP archives require tools such
+  as 7-Zip or Keka and a library swap away from `yazl`. Rely on existing
+  controls (`exports:admin` / `FULL` only, audit log, rate limit and
+  single-flight guard, HTTPS) plus the safe-handling note in `README.txt`.
+
 ---
 
 ## 11. Rollout Sequence
