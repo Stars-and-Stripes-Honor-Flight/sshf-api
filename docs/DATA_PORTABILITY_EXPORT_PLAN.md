@@ -6,10 +6,15 @@ The companion UI that exposes this export to administrators is
 
 **Status:** decisions 1–6 (2026-12-20) and follow-up decisions A–D
 (2026-12-28) are recorded in [Section 10](#10-decisions).
-This document is the design and test-first plan for the `#85` feature PR.
-Phase 1 of that PR adds this plan and the failing tests only. Production
-code, OpenAPI specs, and environment files change in Phase 2 after
-maintainer review of the tests.
+The v2.3.0 buffered implementation shipped in PR #257 (`be30d82`) and
+crashed Cloud Run on 2026-12-28 (`Memory limit of 512 MiB exceeded`).
+The maintainer approved a two-pass streaming rewrite on 2026-12-28;
+see [Section 12](#12-streaming-rewrite-flat-memory).
+This document is the design and test-first plan for `#85`.
+The streaming Phase 1 PR adds this plan update and the failing tests
+only. Production code, Cloud Run workflow flags, and `docs/DEPLOYMENT.md`
+change in streaming Phase 2 after maintainer review of the tests.
+API version stays **2.3.0** (same endpoint and response contract).
 
 Copied from `origin/85-api-database-update-full-export-functions` at
 commit `1a9db22` and updated with the approved decisions and the
@@ -46,7 +51,7 @@ audited so everyday users cannot pull the entire database onto a laptop.
 | CSV safety | RFC 4180 quoting plus formula-injection prefix (`'`) for leading `=`, `+`, `-`, `@`, `\t`, `\r` on **string** cells only. Numeric negatives are written as-is. Cells are not trimmed. |
 | JSON format | Standard JSON arrays (`json/veterans.json`, `json/guardians.json`, `json/flights.json`, optional `json/other.json`) |
 | Other docs | When non-standard types exist, write **both** `json/other.json` and `csv/other.csv` (Decision B) |
-| Delivery | Single streamed ZIP archive (`application/zip`) containing manifest, README, JSON, and CSV files |
+| Delivery | Single ZIP archive (`application/zip`) piped to the response with `yazl`. Peak memory stays roughly one `_all_docs` page plus CSV header sets, independent of database size (Section 12). |
 | Audit | Always-on Cloud Logging `NOTICE` events + pluggable two-phase external sink defaulting fail-closed (`FULL_EXPORT_AUDIT_FAIL_OPEN=true` override) |
 | Protections | `RATE_LIMIT_FULL_EXPORT_MAX=2` / `3600000` ms per user + in-process single-flight concurrency guard |
 | CORS | `exposedHeaders: ['Content-Disposition', 'X-Export-Id']` |
@@ -161,12 +166,16 @@ clients:
 exposedHeaders: ['Content-Disposition', 'X-Export-Id']
 ```
 
-Build the archive before sending headers where possible, so pre-stream
-failures still return JSON errors. Once ZIP bytes are sent, a failure
-(CouchDB page error mid-scan, archive error) cannot become a JSON `500`.
-Abort the response (for example with `res.destroy()`) so the client sees a
-broken download instead of a valid-looking truncated ZIP. Log
-`full_data_export_failed`.
+Send response headers only once ZIP streaming starts (after pass 1
+succeeds). Failures before the first byte keep the existing JSON status
+codes (`400` / `403` / `429` / `500` / `503`). Once ZIP bytes are sent, a
+failure (CouchDB page error mid-scan, session error, archive error)
+cannot become a JSON `500`. Abort the response with `res.destroy()` so
+the client sees a broken download instead of a valid-looking truncated
+ZIP. Log `full_data_export_aborted` or `full_data_export_failed`. Keep
+the single-flight lock released in `finally`, the rate limiter, audit
+events, `Cache-Control: no-store`, `Content-Disposition`, and
+`X-Export-Id`.
 
 ### Status codes
 
@@ -184,8 +193,7 @@ broken download instead of a valid-looking truncated ZIP. Log
 
 ## 3. CouchDB Extraction and Document Partitioning
 
-- Read **only** the main logistics database (`DB_NAME`) via a single linear
-  paged pass over:
+- Read **only** the main logistics database (`DB_NAME`) via paged
   ```text
   GET ${DB_URL}/${DB_NAME}/_all_docs?include_docs=true&limit=500
   ```
@@ -193,6 +201,8 @@ broken download instead of a valid-looking truncated ZIP. Log
   fewer than 500 rows. `startkey` must be JSON-encoded (`startkey="lastId"`),
   as `utils/exact_view.js` and the maintenance scripts do. The earlier
   shorthand `startkey=<lastId>` is not the wire format.
+  Streaming uses this same paging in a discovery pass and again while
+  writing ZIP entries (Section 12). Do not retain documents between pages.
 - Use `dbFetch` behind `dbSession` ([`utils/db.js`](../utils/db.js)) to
   preserve session caching, automatic refresh on `401`, and `503` handling on
   `DatabaseSessionError`. Never use `reviewDbFetch`.
@@ -212,7 +222,8 @@ broken download instead of a valid-looking truncated ZIP. Log
   - Everything else (missing or unknown `type`) → `other` (so no document is
     ever silently dropped)
 - The paged `_all_docs` scan is not a snapshot, so concurrent edits can land
-  mid-export.
+  mid-export. Pass 1 and later write passes may therefore see different
+  documents or fields. Section 12 defines the drift rule.
 - Follow-up operational check during rollout: verify whether any legacy
   unpublished list functions (`veteran-full-csv.js`, `guardian-full-csv.js`)
   remain in dev/prod CouchDB design docs and retire them once this endpoint is
@@ -386,13 +397,12 @@ ZIP entry names use `/` separators on every platform.
   `npm test` stays fast and clean on both Linux and Windows.
 - Stream the archive directly to the HTTP response without writing sensitive
   PII to disk or Cloud Storage (no bucket retention policies, signed URLs, or
-  cleanup jobs).
-- The design holds every raw doc, the flattened rows, the JSON strings, and the
-  CSV strings in memory at once, roughly 3–4 copies of the DB. It also builds
-  the ZIP entries in memory before streaming. At Honor Flight scale (thousands
-  to low tens of thousands of documents) this should fit default Cloud Run
-  memory, but nobody has measured it. Measure peak memory on the dev dry run.
-  If it is tight, generate and release each file's content one at a time.
+  cleanup jobs). `/tmp` on Cloud Run is memory-backed, so do not spill ZIP
+  entries or documents to temp files.
+- v2.3.0 held every raw doc, the flattened rows, the JSON strings, the CSV
+  strings, and the whole ZIP `Buffer` in memory at once (about 3–4 copies of
+  the DB). That path crashed Cloud Run at 512 MiB. Section 12 replaces it
+  with two-pass streaming.
 
 ---
 
@@ -452,12 +462,12 @@ without crashing the process (since response bytes may already be sent).
 | File | Change |
 |---|---|
 | `models/full_export.js` | New pure module: partitioning, dot-path flattener, 2-pass header discovery, child-table extractors, RFC 4180 + formula-safe CSV serializer, `manifest.json` & `README.txt` builders |
-| `utils/export_archive.js` | New helper: assemble deterministic ZIP buffer/stream with `yazl` |
+| `utils/stream_full_export.js` | Streams ZIP entries with `yazl` to the response. The unused whole-archive `buildZipBuffer` helper is not part of the streaming path. |
 | `utils/export_audit.js` | New helper: Cloud Logging `NOTICE` emitter, sink registry, two-phase lifecycle, fail-closed/fail-open handling |
 | `utils/permissions.js` | Add `exports:admin` to `FULL_ONLY_PERMISSIONS` and `'POST /exports/full'` to `ROUTE_PERMISSIONS` |
 | `utils/rate_limit.js` | Add `readFullExportRateLimitConfig()` |
 | `utils/cors.js` | Add `exposedHeaders: ['Content-Disposition', 'X-Export-Id']` |
-| `routes/exports.js` | Add `exportFullData` handler, paged `_all_docs` loader, single-flight guard, and Swagger JSDoc |
+| `routes/exports.js` | `exportFullData` handler, paged `_all_docs` scans, single-flight guard, and Swagger JSDoc. Streaming Phase 2 replaces whole-DB buffering with the Section 12 passes. |
 | `index.js` | Mount `POST /exports/full` with `fullExportRateLimiter` |
 | `package.json` / `package-lock.json` | Add `yazl` dependency and bump version to 2.3.0 |
 | `swagger/swagger.js` | Bump version to 2.3.0 |
@@ -507,6 +517,30 @@ before adding production implementation on the same PR:
   - `429` when rate limit exceeded or when another export is in flight; concurrency lock released after success, error, and client abort.
   - `500` on CouchDB read failure and on fail-closed audit sink failure.
   - `503` on `DatabaseSessionError`.
+  - Note for streaming Phase 2: the existing happy-path assertion that
+    `_all_docs` is called exactly twice pins the v2.3.0 single scan of a
+    two-page fixture. Two-pass streaming needs more reads. Do not change
+    that assertion until a maintainer approves it on the streaming PR.
+- **`test/full_export_stream.test.js`** (streaming Phase 1, failing until
+  Section 12 is implemented):
+  - With a mocked multi-page `_all_docs` (5+ pages), ZIP bytes reach the
+    client before the last page of the write pass is fetched, and the
+    handler does not call `res.send` with a full archive `Buffer`.
+  - `_all_docs` is paged in a discovery pass and again while writing;
+    `_design/*` and deleted docs are skipped in both.
+  - For the same fixture set, streamed ZIP entry names and contents match
+    the v2.3.0 `buildFullExportFiles` output. `manifest.json` is the last
+    ZIP entry; its SHA-256 digests and byte counts match the actual entry
+    bytes.
+  - A CSV column or document that appears only in a write pass does not
+    crash; extra columns are omitted and recorded on `manifest.warnings`;
+    manifest counts match what was written.
+  - A CouchDB or session error during a write pass after headers are sent
+    destroys the response (no clean ZIP end), releases the single-flight
+    lock, and logs aborted/failed. A failure during pass 1 still returns
+    JSON `500`/`503` with no ZIP bytes.
+  - Client abort mid-stream stops further page fetches and releases the
+    lock.
 - **`test/route_permissions.test.js`**, **`test/swagger-specs.test.js`**, **`test/cors.test.js`**, **`test/rate_limit.test.js`** (extend):
   - Permission matrix covers `POST /exports/full` → `exports:admin`. Data-route count is 73.
   - OpenAPI spec documents `POST /exports/full`, `x-required-permission: exports:admin`, `application/zip`, and all status codes. API version is 2.3.0.
@@ -620,3 +654,142 @@ Following `AGENTS.md` Phased TDD:
 - `RATE_LIMIT_FULL_EXPORT_WINDOW_MS` (default `3600000`)
 - `FULL_EXPORT_AUDIT_FAIL_OPEN` (default `false`; no external sink is
   registered yet, so this has no effect until one is)
+
+---
+
+## 12. Streaming rewrite (flat memory)
+
+Approved by the maintainer on 2026-12-28 after `POST /exports/full`
+(PR #257, v2.3.0, `be30d82`) exhausted Cloud Run memory on dev:
+`Memory limit of 512 MiB exceeded with 586 MiB used`, about 13 s in,
+then a Cloud Run `503`. Cause: `exportFullData` called
+`loadAllDocumentsForFullExport` (every doc in an array), then
+`buildFullExportFiles` (every JSON/CSV file as in-memory strings), then
+`buildZipBuffer` (whole ZIP in one `Buffer`), then `res.send(zipBuffer)`.
+
+API contract does not change (same endpoint, same ZIP response). No API
+version bump; stays **2.3.0**.
+
+### 12.1 Pass 1 — discovery
+
+Page through `_all_docs` with the same rules as Section 3
+(`include_docs=true`, `limit=500`, JSON-encoded `startkey`, `skip=1`,
+skip `_design/*` and deleted rows). For each document, update only:
+
+- per-file CSV header sets (core columns first when present, remaining
+  paths lexicographic, same as Section 4.2), including child-table
+  headers for `veteran_history.csv`, `guardian_history.csv`, and
+  `guardian_pairings.csv`
+- per-type counts (`veterans`, `guardians`, `flights`, `other`, plus
+  child-row counts)
+- whether any `other` docs exist (Decision B)
+
+Do not retain documents between pages. Peak memory for this pass is one
+page plus the header sets.
+
+If pass 1 fails (CouchDB read error or `DatabaseSessionError`), return
+JSON `500` or `503` with no ZIP bytes and no ZIP `Content-Type`.
+
+### 12.2 Sequential ZIP entries
+
+`yazl` writes ZIP entries sequentially. One write pass cannot emit
+`json/veterans.json`, `csv/veterans.csv`, and `csv/veteran_history.csv`
+at the same time without buffering those files. Holding every document,
+or every output file, in memory is not allowed. Spilling to `/tmp` is
+not allowed.
+
+**Pinned approach:** after pass 1, write one ZIP entry at a time. Each
+data entry is filled by its own paged `_all_docs` scan (a write pass).
+Reading the database more than twice is required and acceptable.
+
+Write order:
+
+1. `json/veterans.json`, `json/guardians.json`, `json/flights.json`
+2. `json/other.json` and `csv/other.csv` when pass 1 found other docs
+3. `csv/veterans.csv`, `csv/guardians.csv`, `csv/flights.csv`
+4. `csv/veteran_history.csv`, `csv/guardian_history.csv`,
+   `csv/guardian_pairings.csv`
+5. `README.txt`
+6. `manifest.json` **last**
+
+JSON arrays are written incrementally: `[`, comma-separated
+`JSON.stringify(doc)` values, `]`, then a trailing newline, matching
+v2.3.0 `JSON.stringify(array)` plus `\n`. CSV files write the pass-1
+header row, then one row per matching document as it arrives. While
+streaming each entry, compute SHA-256 and byte count. Pipe
+`yazl` `outputStream` to `res`. Do not call `res.send` with a complete
+archive `Buffer`.
+
+For the same snapshot of data, file names, columns, flattening, formula
+escaping, `_count` columns, bus legend, README text, and file bytes
+must stay identical to v2.3.0.
+
+### 12.3 Pass-to-pass drift
+
+`_all_docs` is not a snapshot. Documents or fields may appear or vanish
+between pass 1 and a later write pass.
+
+Pinned rule:
+
+- CSV headers are frozen from pass 1. A column discovered only in a
+  write pass is omitted from that CSV (the row is still written). The
+  export must not crash.
+- Record each omitted column on `manifest.warnings` as a string that
+  names the file and column, for example
+  `csv/veterans.csv omitted column late_only_field discovered after header discovery`.
+  Record that warning once per file and column, even if later rows in
+  the same write pass omit the same column again.
+  Omit `warnings` (or leave it empty) when nothing was dropped, so a
+  stable snapshot still matches the v2.3.0 manifest fields.
+- JSON entries write the raw documents seen in that entry's write pass,
+  including fields that were absent in pass 1.
+- Archive membership (whether `json/other.json` and `csv/other.csv`
+  exist) is decided in pass 1. Other-typed documents seen only in a
+  write pass are skipped and noted on `manifest.warnings`.
+- Count records in the pass that actually writes each file and store
+  that number on the matching `files[]` entry. A CSV file may therefore
+  report a different `records` value than the JSON array for the same
+  type when the database changes between write passes.
+- Keep top-level `manifest.counts` consistent with what was written:
+  `veterans`, `guardians`, `flights`, and `other` equal the number of
+  documents written to the corresponding `json/*.json` arrays;
+  `veteranHistoryRows`, `guardianHistoryRows`, and `guardianPairingRows`
+  equal the rows written to the corresponding child CSV files. Do not
+  copy pass-1 discovery counts into the manifest.
+
+### 12.4 Headers, errors, abort, and lock
+
+- Send `Content-Type`, `Cache-Control: no-store`, `Content-Disposition`,
+  and `X-Export-Id` only once streaming starts.
+- Errors before the first byte keep JSON `400` / `403` / `429` / `500` /
+  `503`.
+- After bytes are sent, abort with `res.destroy()`. Never finish a
+  valid-looking truncated ZIP (no central-directory end record) and
+  never `res.end()` a partial archive.
+- Log `full_data_export_aborted` or `full_data_export_failed`.
+- Use one abort/teardown path for request abort, response close,
+  response error, and a destroyed socket.
+- Cancel an in-flight `_all_docs` fetch with `AbortSignal` on client
+  abort. `dbFetch` forwards that signal and does not retry after abort.
+- Do not release the single-flight lock when abort is detected. Release
+  it in `finally` after the pipeline has torn down, and only if this
+  request still owns the lock.
+- Client abort mid-stream stops further `_all_docs` page fetches.
+
+### 12.5 Cloud Run memory (default 512 MiB)
+
+Streaming keeps peak memory roughly one `_all_docs` page plus header
+metadata so exports run on Cloud Run’s **default 512 MiB** without a
+deploy `--memory` flag. `docs/DEPLOYMENT.md` documents this; workflow
+`flags` inputs stay max-instances only.
+
+### 12.6 Streaming Phase 1 / Phase 2
+
+Streaming Phase 1 (this update): plan + failing tests in
+`test/full_export_stream.test.js`. No production code changes.
+
+Streaming Phase 2: implement Section 12 on the same PR after maintainer
+review of the tests. Do not change approved tests unless a maintainer
+agrees. `npm test` count must stay above the Phase 1 total. Confirm
+`node --check` on changed `.js` files. Dry-run `POST /exports/full` on
+dev and confirm the instance stays within the new memory limit.

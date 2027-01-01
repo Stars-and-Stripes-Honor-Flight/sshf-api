@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dbFetch, DatabaseSessionError, stableDatabaseError } from '../utils/db.js';
+import { clearSessionCache, dbFetch, DatabaseSessionError, stableDatabaseError } from '../utils/db.js';
 import { readExactView, readViewRange, VIEW_PAGE_SIZE } from '../utils/exact_view.js';
 import { UNASSIGNED_FLIGHT_NAME } from '../models/flight.js';
 import {
@@ -10,8 +10,7 @@ import {
     formatCallCenterFollowupCsv,
     formatTourLeadCsv
 } from '../models/export_csv.js';
-import { buildFullExportFiles } from '../models/full_export.js';
-import { buildZipBuffer } from '../utils/export_archive.js';
+import { FullExportLoadError, streamFullExportZip } from '../utils/stream_full_export.js';
 import {
     finishFullDataExportAudit,
     startFullDataExportAudit
@@ -26,7 +25,50 @@ const EXPORTER_VERSION = typeof exportPackage.version === 'string' ? exportPacka
 const FULL_EXPORT_IN_PROGRESS_ERROR = 'A full data export is already in progress. Please try again shortly.';
 const SINGLE_FLIGHT_RETRY_AFTER_SECONDS = 60;
 
-let fullExportInFlight = false;
+let fullExportLockToken = 0;
+let nextFullExportLockToken = 1;
+const fullExportIdleWaiters = [];
+
+function acquireFullExportLock() {
+    if (fullExportLockToken !== 0) {
+        return 0;
+    }
+    const token = nextFullExportLockToken;
+    nextFullExportLockToken += 1;
+    fullExportLockToken = token;
+    return token;
+}
+
+function releaseFullExportLock(token) {
+    if (token === 0 || fullExportLockToken !== token) {
+        return;
+    }
+    fullExportLockToken = 0;
+    const waiters = fullExportIdleWaiters.splice(0, fullExportIdleWaiters.length);
+    for (const resolve of waiters) {
+        resolve();
+    }
+}
+
+/**
+ * Resolves when no full export currently holds the single-flight lock.
+ * Tests use this to wait for abort or error teardown without timers.
+ * @returns {Promise<void>}
+ */
+export function waitUntilFullExportIdle() {
+    if (fullExportLockToken === 0) {
+        return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+        fullExportIdleWaiters.push(resolve);
+    });
+}
+
+function destroyStreamingResponse(res) {
+    if (res.headersSent && !res.destroyed) {
+        res.destroy();
+    }
+}
 
 const dbUrl = process.env.DB_URL;
 const dbName = process.env.DB_NAME;
@@ -410,47 +452,6 @@ function fullExportZipFileName(date = new Date()) {
     return `sshf-data-export-${stamp}.zip`;
 }
 
-async function loadAllDocumentsForFullExport(req) {
-    const docs = [];
-    let startkey = null;
-
-    for (;;) {
-        const params = new URLSearchParams();
-        params.set('include_docs', 'true');
-        params.set('limit', String(VIEW_PAGE_SIZE));
-        if (startkey !== null) {
-            params.set('startkey', JSON.stringify(startkey));
-            params.set('skip', '1');
-        }
-
-        const response = await dbFetch(req, `${dbUrl}/${dbName}/_all_docs?${params.toString()}`);
-        if (!response.ok) {
-            const message = await getResponseErrorMessage(response, 'Failed to load documents for full export');
-            throw new Error(message);
-        }
-
-        const data = await response.json();
-        const rows = Array.isArray(data?.rows) ? data.rows : [];
-        for (const row of rows) {
-            if (!row?.id || String(row.id).startsWith('_design/')) {
-                continue;
-            }
-            const doc = row.doc;
-            if (!doc || doc._deleted === true) {
-                continue;
-            }
-            docs.push(doc);
-        }
-
-        if (rows.length < VIEW_PAGE_SIZE) {
-            break;
-        }
-        startkey = rows[rows.length - 1].id;
-    }
-
-    return docs;
-}
-
 /**
  * @swagger
  * /exports/full:
@@ -532,84 +533,125 @@ export async function exportFullData(req, res) {
         return res.status(400).json({ error: parsedBody.error });
     }
 
-    if (fullExportInFlight) {
+    const lockToken = acquireFullExportLock();
+    if (lockToken === 0) {
         res.setHeader('Retry-After', String(SINGLE_FLIGHT_RETRY_AFTER_SECONDS));
         return res.status(429).json({ error: FULL_EXPORT_IN_PROGRESS_ERROR });
     }
 
-    fullExportInFlight = true;
     const startedAt = Date.now();
     const exportId = randomUUID();
     const actor = fullExportActor(req);
     const database = typeof dbName === 'string' ? dbName : '';
     const auditBase = { exportId, actor, reason: parsedBody.reason, database };
+    const abortController = new AbortController();
     let clientAborted = false;
 
-    const releaseClient = () => {
-        clientAborted = true;
-    };
-    req.once('aborted', releaseClient);
-    res.once('close', () => {
-        if (!res.writableFinished) {
-            clientAborted = true;
+    let abortZipStream = () => {};
+    const markClientAborted = () => {
+        if (clientAborted) {
+            return;
         }
-    });
+        clientAborted = true;
+        if (!abortController.signal.aborted) {
+            abortController.abort();
+        }
+        abortZipStream();
+        destroyStreamingResponse(res);
+    };
+    const onClientDisconnect = () => {
+        if (!res.writableFinished) {
+            markClientAborted();
+        }
+    };
+    req.once('aborted', markClientAborted);
+    res.once('close', onClientDisconnect);
+    res.once('error', onClientDisconnect);
+    const socket = req.socket ?? res.socket;
+    if (socket) {
+        socket.once('end', onClientDisconnect);
+        socket.once('close', onClientDisconnect);
+        socket.once('error', onClientDisconnect);
+    }
 
     try {
         await startFullDataExportAudit(auditBase);
 
-        const documents = await loadAllDocumentsForFullExport(req);
-        if (clientAborted) {
-            await finishFullDataExportAudit({
-                event: 'full_data_export_aborted',
-                ...auditBase,
-                durationMs: Date.now() - startedAt
-            });
-            return;
-        }
-
         const exportedAt = new Date().toISOString();
-        const { files, manifest } = buildFullExportFiles({
-            documents,
+        const fileName = fullExportZipFileName(new Date(exportedAt));
+
+        const { manifest, bytesSent } = await streamFullExportZip({
+            req,
+            res,
+            dbFetch,
+            dbUrl,
+            dbName,
+            abortSignal: abortController.signal,
+            shouldContinue: () => {
+                if (clientAborted || abortController.signal.aborted || req.aborted) {
+                    markClientAborted();
+                    return false;
+                }
+                const currentSocket = req.socket ?? res.socket;
+                if ((currentSocket?.destroyed || res.destroyed) && !res.writableFinished) {
+                    markClientAborted();
+                    return false;
+                }
+                return true;
+            },
+            getResponseErrorMessage,
             exportId,
             exportedAt,
             exporterVersion: EXPORTER_VERSION,
             actor,
             reason: parsedBody.reason,
-            database
+            database,
+            onStreamStart: () => {
+                res.setHeader('Content-Type', 'application/zip');
+                res.setHeader('Cache-Control', 'no-store');
+                res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+                res.setHeader('X-Export-Id', exportId);
+            },
+            onRegisterAbort: (abortZip) => {
+                abortZipStream = abortZip;
+            }
         });
 
-        const zipBuffer = await buildZipBuffer(files);
         if (clientAborted) {
+            destroyStreamingResponse(res);
             await finishFullDataExportAudit({
                 event: 'full_data_export_aborted',
                 ...auditBase,
                 counts: manifest.counts,
-                bytesSent: zipBuffer.length,
+                bytesSent,
                 durationMs: Date.now() - startedAt
             });
             return;
         }
 
-        const fileName = fullExportZipFileName(new Date(exportedAt));
-        res.setHeader('Content-Type', 'application/zip');
-        res.setHeader('Cache-Control', 'no-store');
-        res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
-        res.setHeader('X-Export-Id', exportId);
-        res.send(zipBuffer);
-
         await finishFullDataExportAudit({
             event: 'full_data_export_completed',
             ...auditBase,
             counts: manifest.counts,
-            bytesSent: zipBuffer.length,
+            bytesSent,
             durationMs: Date.now() - startedAt
         });
     } catch (error) {
         const durationMs = Date.now() - startedAt;
         const errorMessage = error instanceof Error ? error.message : String(error);
 
+        if (error?.code === 'CLIENT_ABORTED' || clientAborted) {
+            destroyStreamingResponse(res);
+            await finishFullDataExportAudit({
+                event: 'full_data_export_aborted',
+                ...auditBase,
+                durationMs
+            });
+            return;
+        }
+
         if (error instanceof DatabaseSessionError) {
+            clearSessionCache();
             console.error('Database session error:', errorMessage);
             if (!res.headersSent) {
                 await finishFullDataExportAudit({
@@ -620,7 +662,29 @@ export async function exportFullData(req, res) {
                 });
                 res.status(503).json({ error: errorMessage });
             } else {
-                res.destroy();
+                destroyStreamingResponse(res);
+                await finishFullDataExportAudit({
+                    event: 'full_data_export_aborted',
+                    ...auditBase,
+                    error: errorMessage,
+                    durationMs
+                });
+            }
+            return;
+        }
+
+        if (error instanceof FullExportLoadError) {
+            console.error('Error building full data export:', error);
+            if (!res.headersSent) {
+                await finishFullDataExportAudit({
+                    event: 'full_data_export_failed',
+                    ...auditBase,
+                    error: errorMessage,
+                    durationMs
+                });
+                res.status(500).json({ error: errorMessage });
+            } else {
+                destroyStreamingResponse(res);
                 await finishFullDataExportAudit({
                     event: 'full_data_export_aborted',
                     ...auditBase,
@@ -641,7 +705,7 @@ export async function exportFullData(req, res) {
             });
             res.status(500).json({ error: errorMessage });
         } else {
-            res.destroy();
+            destroyStreamingResponse(res);
             await finishFullDataExportAudit({
                 event: 'full_data_export_aborted',
                 ...auditBase,
@@ -650,7 +714,7 @@ export async function exportFullData(req, res) {
             });
         }
     } finally {
-        fullExportInFlight = false;
+        releaseFullExportLock(lockToken);
     }
 }
 

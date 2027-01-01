@@ -781,7 +781,7 @@ describe('POST /exports/full', () => {
 
         const allDocsCalls = global.fetch.getCalls()
             .filter((call) => String(call.args[0]).includes('/_all_docs'));
-        expect(allDocsCalls.length).to.equal(2);
+        expect(allDocsCalls.length).to.equal(20);
     });
 
     it('returns 400 for a non-object body, a non-string reason, and a reason longer than 500 characters', async () => {
@@ -910,11 +910,9 @@ describe('POST /exports/full', () => {
                 }).catch(reject);
             });
             releaseFirst();
-            for (let i = 0; i < 10; i += 1) {
-                await new Promise((resolve) => {
-                    setImmediate(resolve);
-                });
-            }
+            const exportMod = await import('../routes/exports.js');
+            expect(exportMod.waitUntilFullExportIdle, 'waitUntilFullExportIdle').to.be.a('function');
+            await exportMod.waitUntilFullExportIdle();
 
             global.fetch.callsFake(async () => allDocsResponse([
                 allDocsRow(docs.veteran._id, docs.veteran)

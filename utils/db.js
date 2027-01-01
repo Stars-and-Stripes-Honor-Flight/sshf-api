@@ -168,17 +168,41 @@ export function createDbClient(config) {
      *
      * @param {Object} req - Express request object (must carry the session cookie property)
      * @param {string} url - The URL to fetch
-     * @param {Object} options - Fetch options (method, headers, body, etc.)
+     * @param {Object} options - Fetch options (method, headers, body, signal, etc.)
      * @returns {Promise<Response>} The fetch response
      * @throws {DatabaseSessionError} If session cannot be established after max retries
+     * @throws {Error} AbortError when `options.signal` is aborted; abort is not retried
      */
+    function abortErrorFrom(signal) {
+        if (signal?.reason instanceof Error) {
+            return signal.reason;
+        }
+        const error = new Error('This operation was aborted');
+        error.name = 'AbortError';
+        return error;
+    }
+
+    function isAbortError(error, signal) {
+        return Boolean(signal?.aborted)
+            || error?.name === 'AbortError'
+            || error?.code === 'ABORT_ERR';
+    }
+
     async function dbFetchWithRetry(req, url, options = {}) {
         const resolved = resolveConfig();
         const { cookieProperty } = resolved;
         let attempts = 0;
 
+        if (options.signal?.aborted) {
+            throw abortErrorFrom(options.signal);
+        }
+
         while (attempts < MAX_SESSION_RETRY_ATTEMPTS) {
             attempts++;
+
+            if (options.signal?.aborted) {
+                throw abortErrorFrom(options.signal);
+            }
 
             const headers = {
                 'Accept': 'application/json',
@@ -222,6 +246,10 @@ export function createDbClient(config) {
 
                 return response;
             } catch (fetchError) {
+                if (isAbortError(fetchError, options.signal)) {
+                    throw fetchError.name === 'AbortError' ? fetchError : abortErrorFrom(options.signal);
+                }
+
                 console.error(`Database fetch error (attempt ${attempts}/${MAX_SESSION_RETRY_ATTEMPTS}):`, fetchError.message);
 
                 if (attempts < MAX_SESSION_RETRY_ATTEMPTS) {

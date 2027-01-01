@@ -427,6 +427,39 @@ describe('Database Utilities', () => {
             expect(response.ok).to.be.true;
             expect(req.dbCookie).to.equal('AuthSession=refreshed-after-error');
         });
+
+        it('forwards AbortSignal to fetch and does not retry after abort', async () => {
+            const controller = new AbortController();
+            global.fetch.callsFake(async (_url, options) => {
+                expect(options.signal).to.equal(controller.signal);
+                const error = new Error('The operation was aborted');
+                error.name = 'AbortError';
+                throw error;
+            });
+
+            try {
+                await dbFetch(req, 'http://localhost:5984/db/doc', { signal: controller.signal });
+                expect.fail('Expected abort to reject dbFetch');
+            } catch (error) {
+                expect(error.name).to.equal('AbortError');
+            }
+
+            expect(global.fetch.calledOnce).to.equal(true);
+        });
+
+        it('does not start a CouchDB request when AbortSignal is already aborted', async () => {
+            const controller = new AbortController();
+            controller.abort();
+
+            try {
+                await dbFetch(req, 'http://localhost:5984/db/doc', { signal: controller.signal });
+                expect.fail('Expected aborted signal to reject dbFetch');
+            } catch (error) {
+                expect(error.name).to.equal('AbortError');
+            }
+
+            expect(global.fetch.called).to.equal(false);
+        });
     });
 });
 
