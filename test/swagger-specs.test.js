@@ -2,6 +2,43 @@ import { expect } from 'chai';
 import { specs } from '../swagger/swagger.js';
 import { ROUTE_PERMISSIONS } from '../utils/permissions.js';
 
+function findUnresolvedLocalRefs(document) {
+    const unresolved = [];
+
+    function visit(value, path) {
+        if (Array.isArray(value)) {
+            value.forEach((entry, index) => visit(entry, `${path}[${index}]`));
+            return;
+        }
+        if (!value || typeof value !== 'object') return;
+
+        if (typeof value.$ref === 'string' && value.$ref.startsWith('#/')) {
+            const segments = value.$ref
+                .slice(2)
+                .split('/')
+                .map((segment) => decodeURIComponent(segment)
+                    .replace(/~1/g, '/')
+                    .replace(/~0/g, '~'));
+            let target = document;
+            for (const segment of segments) {
+                if (!target || typeof target !== 'object' || !Object.hasOwn(target, segment)) {
+                    target = undefined;
+                    break;
+                }
+                target = target[segment];
+            }
+            if (target === undefined) unresolved.push(`${path} -> ${value.$ref}`);
+        }
+
+        for (const [key, child] of Object.entries(value)) {
+            visit(child, `${path}.${key}`);
+        }
+    }
+
+    visit(document, '$');
+    return unresolved;
+}
+
 function expectFourTierWaitlistWording(description, label) {
     expect(description, `${label} description`).to.be.a('string');
     expect(description, label).to.include('WWII');
@@ -17,6 +54,10 @@ describe('OpenAPI spec generation', () => {
         expect(specs.openapi).to.equal('3.0.0');
         expect(specs.info).to.be.an('object');
         expect(specs.info.title).to.be.a('string').and.not.empty;
+    });
+
+    it('contains no unresolved local references in the generated OpenAPI document', () => {
+        expect(findUnresolvedLocalRefs(specs)).to.deep.equal([]);
     });
 
     it('loads YAML schema files into components.schemas', () => {
@@ -379,7 +420,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('documents possible matches for an application under review', () => {
-        expect(specs.info.version).to.equal('2.3.0');
+        expect(specs.info.version).to.equal('2.3.1');
 
         const operation = specs.paths['/review/applications/{id}/possible-matches']?.get;
         expect(operation, 'missing GET /review/applications/{id}/possible-matches').to.be.an('object');
@@ -524,7 +565,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('documents GET /dashboard in 2.1.0 with Dashboard and records:read', () => {
-        expect(specs.info.version).to.equal('2.3.0');
+        expect(specs.info.version).to.equal('2.3.1');
 
         const operation = specs.paths['/dashboard']?.get;
         expect(operation, 'missing GET /dashboard').to.be.an('object');
@@ -589,7 +630,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('documents structured search under 2.1.0 with records:read and the three schemas', () => {
-        expect(specs.info.version).to.equal('2.3.0');
+        expect(specs.info.version).to.equal('2.3.1');
 
         function schemaNamed(name) {
             const schema = specs.components?.schemas?.[name];
@@ -735,7 +776,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('documents offset, type, and lastname on GET /review/applications and keeps limit at 1-100', () => {
-        expect(specs.info.version).to.equal('2.3.0');
+        expect(specs.info.version).to.equal('2.3.1');
 
         const operation = specs.paths['/review/applications']?.get;
         expect(operation, 'missing GET /review/applications').to.be.an('object');
@@ -772,7 +813,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('redefines ReviewApplicationList total_rows and offset and adds has_more', () => {
-        expect(specs.info.version).to.equal('2.3.0');
+        expect(specs.info.version).to.equal('2.3.1');
 
         const schema = specs.components?.schemas?.ReviewApplicationList;
         expect(schema, 'missing schema ReviewApplicationList').to.be.an('object');
@@ -794,7 +835,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('documents GET /review/applications/counts with ReviewApplicationCounts', () => {
-        expect(specs.info.version).to.equal('2.3.0');
+        expect(specs.info.version).to.equal('2.3.1');
 
         const operation = specs.paths['/review/applications/counts']?.get;
         expect(operation, 'missing GET /review/applications/counts').to.be.an('object');
@@ -831,7 +872,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('documents veterans, guardians, and crew seat counts on GET /flights', () => {
-        expect(specs.info.version).to.equal('2.3.0');
+        expect(specs.info.version).to.equal('2.3.1');
 
         const operation = specs.paths['/flights']?.get;
         expect(operation, 'missing GET /flights').to.be.an('object');
@@ -878,8 +919,8 @@ describe('OpenAPI spec generation', () => {
         }
     });
 
-    it('documents POST /search/interpret and SearchCatalog.features under 2.3.0 with synthetic examples', () => {
-        expect(specs.info.version).to.equal('2.3.0');
+    it('documents POST /search/interpret and SearchCatalog.features under 2.3.1 with synthetic examples', () => {
+        expect(specs.info.version).to.equal('2.3.1');
 
         const operation = specs.paths['/search/interpret']?.post;
         expect(operation, 'missing POST /search/interpret').to.be.an('object');
@@ -918,10 +959,10 @@ describe('OpenAPI spec generation', () => {
         expect(serialized).to.not.match(/[0-9a-f]{32}/);
     });
 
-    it('documents POST /exports/full as an exports:admin ZIP download under 2.3.0', () => {
+    it('documents POST /exports/full as an exports:admin ZIP download under 2.3.1', () => {
         const operation = specs.paths['/exports/full']?.post;
         expect(operation, 'missing POST /exports/full').to.be.an('object');
-        expect(specs.info.version).to.equal('2.3.0');
+        expect(specs.info.version).to.equal('2.3.1');
         expect(operation.tags).to.include('Exports');
         expect(operation['x-required-permission']).to.equal('exports:admin');
         expect(operation.security).to.deep.equal([{ GoogleAuth: [] }]);
@@ -936,5 +977,7 @@ describe('OpenAPI spec generation', () => {
         const requestSchema = operation.requestBody?.content?.['application/json']?.schema;
         expect(requestSchema, 'POST /exports/full request body').to.be.an('object');
         expect(requestSchema.properties?.reason?.maxLength).to.equal(500);
+        expect(operation.responses['429'].content['application/json'].schema.$ref)
+            .to.equal('#/components/schemas/Error');
     });
 });

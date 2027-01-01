@@ -21,7 +21,7 @@ const exportPackage = JSON.parse(readFileSync(
     join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'),
     'utf8'
 ));
-const EXPORTER_VERSION = typeof exportPackage.version === 'string' ? exportPackage.version : '2.3.0';
+const EXPORTER_VERSION = typeof exportPackage.version === 'string' ? exportPackage.version : '2.3.1';
 
 const FULL_EXPORT_IN_PROGRESS_ERROR = 'A full data export is already in progress. Please try again shortly.';
 const SINGLE_FLIGHT_RETRY_AFTER_SECONDS = 60;
@@ -512,9 +512,7 @@ async function loadAllDocumentsForFullExport(req) {
  *         content:
  *           application/json:
  *             schema:
- *               oneOf:
- *                 - $ref: '#/components/schemas/Error'
- *                 - $ref: '#/components/schemas/Message'
+ *               $ref: '#/components/schemas/Error'
  *       500:
  *         description: Failed to build export
  *         content:

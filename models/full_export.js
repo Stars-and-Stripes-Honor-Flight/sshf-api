@@ -29,7 +29,7 @@ const pkg = JSON.parse(readFileSync(
     join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'),
     'utf8'
 ));
-const DEFAULT_EXPORTER_VERSION = typeof pkg.version === 'string' ? pkg.version : '2.3.0';
+const DEFAULT_EXPORTER_VERSION = typeof pkg.version === 'string' ? pkg.version : '2.3.1';
 
 /**
  * @param {object[]} docs
