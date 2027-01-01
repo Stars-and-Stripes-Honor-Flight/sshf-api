@@ -574,6 +574,26 @@ describe('Full data export formatters', () => {
             expect(readme).to.include('guardian_pairings');
         });
 
+        it('includes a Handling this file section near the top with safe-storage guidance', async () => {
+            const { buildFullExportReadme } = await loadFullExport();
+            const readme = buildFullExportReadme();
+            const handlingBlock = [
+                'HANDLING THIS FILE',
+                'This export contains personal information about veterans and guardians.',
+                '- Store it only in an approved, access-controlled location, such as the SSHF shared Google Drive.',
+                '- Do not email it, post it, or copy it to personal devices or USB drives.',
+                '- Delete local copies (including your Downloads folder) once you no longer need them.',
+                '- The file is not password protected, so anyone who gets a copy can read it.'
+            ].join('\n');
+            expect(readme).to.include(handlingBlock);
+            const introEnd = readme.indexOf('guardian veteran pairings.');
+            const handlingStart = readme.indexOf('HANDLING THIS FILE');
+            const busLegendStart = readme.indexOf('Bus color legend');
+            expect(introEnd, 'intro is present').to.be.above(-1);
+            expect(handlingStart, 'handling section is present').to.be.above(introEnd);
+            expect(busLegendStart, 'bus legend follows handling').to.be.above(handlingStart);
+        });
+
         it('scrubs an SSN from the reason before writing the manifest', async () => {
             const { buildFullExportFiles } = await loadFullExport();
             const { files, manifest } = buildFullExportFiles({
