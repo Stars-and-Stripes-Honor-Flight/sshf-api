@@ -5,6 +5,46 @@ import { app } from '../index.js';
 import { getUserPermissions } from '../routes/user.js';
 
 describe('getUserPermissions', () => {
+    const FEATURE_ENV_KEYS = [
+        'AI_HELP_ENABLED',
+        'AI_SEARCH_INTERPRET_ENABLED',
+        'K_SERVICE',
+        'AUTHZ_DEV_OVERRIDE_ROLES',
+        'AUTHZ_ROLE_READ_GROUPS',
+        'AUTHZ_ROLE_WRITE_GROUPS',
+        'AUTHZ_ROLE_FULL_GROUPS',
+        'AUTHZ_ROLE_MEDICAL_GROUPS',
+        'AUTHZ_ROLE_REVIEW_GROUPS'
+    ];
+    const originalFeatureEnv = {};
+
+    beforeEach(() => {
+        for (const key of FEATURE_ENV_KEYS) {
+            originalFeatureEnv[key] = process.env[key];
+        }
+        // Pin the flags and the requireAccess inputs so a local .env cannot
+        // change features.help / features.interpret on Windows or Linux.
+        delete process.env.AI_HELP_ENABLED;
+        delete process.env.AI_SEARCH_INTERPRET_ENABLED;
+        process.env.K_SERVICE = 'sshf-api';
+        delete process.env.AUTHZ_DEV_OVERRIDE_ROLES;
+        process.env.AUTHZ_ROLE_READ_GROUPS = 'read-group@example.org';
+        process.env.AUTHZ_ROLE_WRITE_GROUPS = 'write-group@example.org';
+        process.env.AUTHZ_ROLE_FULL_GROUPS = 'full-group@example.org';
+        process.env.AUTHZ_ROLE_MEDICAL_GROUPS = 'medical-group@example.org';
+        process.env.AUTHZ_ROLE_REVIEW_GROUPS = 'review-group@example.org';
+    });
+
+    afterEach(() => {
+        for (const key of FEATURE_ENV_KEYS) {
+            if (originalFeatureEnv[key] === undefined) {
+                delete process.env[key];
+            } else {
+                process.env[key] = originalFeatureEnv[key];
+            }
+        }
+    });
+
     const createRes = () => {
         const res = {
             statusCode: 200,
@@ -45,6 +85,7 @@ describe('getUserPermissions', () => {
             hasAccess: false,
             roles: [],
             permissions: [],
+            features: { help: false, interpret: false },
             evaluatedAt: '2026-10-01T15:04:05.000Z',
             expiresAt: '2026-10-01T15:06:05.000Z'
         });
