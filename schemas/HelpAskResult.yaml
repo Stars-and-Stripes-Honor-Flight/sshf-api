@@ -1,0 +1,49 @@
+type: object
+required:
+  - answer
+  - answered
+  - sources
+  - links
+properties:
+  answer:
+    type: string
+    example: Open the flight, choose View, then Training.
+  answered:
+    type: boolean
+    example: true
+  sources:
+    type: array
+    items:
+      type: object
+      required:
+        - slug
+        - anchor
+        - title
+        - topicTitle
+      properties:
+        slug:
+          type: string
+          example: flights-and-roster
+        anchor:
+          type: string
+          example: training-check-in
+        title:
+          type: string
+          example: Training check-in
+        topicTitle:
+          type: string
+          example: Flights and the flight roster
+  links:
+    type: array
+    items:
+      type: object
+      required:
+        - label
+        - route
+      properties:
+        label:
+          type: string
+          example: Flights
+        route:
+          type: string
+          example: /search-flights

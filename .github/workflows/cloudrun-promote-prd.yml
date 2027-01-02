@@ -160,6 +160,29 @@ jobs:
           echo "Smoke testing $TAG_URL"
           # /api-docs is public; a successful response proves the revision boots.
           curl -fsSL --retry 3 --retry-delay 5 "$TAG_URL/api-docs/" -o /dev/null
+          IFS='-' read -r TAG_VER _ <<< "${TAG#v}"
+          IFS='-' read -r MAJOR MINOR PATCH <<< "$TAG_VER"
+          MAJOR=${MAJOR:-0}; MINOR=${MINOR:-0}; PATCH=${PATCH:-0}
+          at_least_help_smoke() {
+            if [[ "$1" -ne 2 ]]; then
+              [[ "$1" -gt 2 ]]
+              return
+            fi
+            if [[ "$2" -ne 4 ]]; then
+              [[ "$2" -gt 4 ]]
+              return
+            fi
+            [[ "$3" -ge 0 ]]
+          }
+          if at_least_help_smoke "$MAJOR" "$MINOR" "$PATCH"; then
+            HELP_STATUS=$(curl -sS -o /dev/null -w '%{http_code}' --retry 3 --retry-delay 5 "$TAG_URL/help/docs")
+            if [[ "$HELP_STATUS" != "401" ]]; then
+              echo "::error::GET /help/docs returned $HELP_STATUS; expected 401"
+              exit 1
+            fi
+          else
+            echo "Skipping GET /help/docs smoke check for tags before 2.4.0"
+          fi
           echo "Smoke test passed"
 
       - name: 'Shift 100% traffic to new revision'

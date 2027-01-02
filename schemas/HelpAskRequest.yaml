@@ -1,0 +1,32 @@
+type: object
+additionalProperties: false
+required:
+  - question
+properties:
+  question:
+    type: string
+    minLength: 1
+    maxLength: 500
+    description: How-to question (SSNs rejected)
+    example: How do I check in guardians for training?
+  currentRoute:
+    type: string
+    maxLength: 200
+    description: Optional sshf-ui route for page-aware grounding
+    example: /flights/details
+  history:
+    type: array
+    maxItems: 3
+    items:
+      type: object
+      additionalProperties: false
+      required:
+        - question
+        - answer
+      properties:
+        question:
+          type: string
+          maxLength: 500
+        answer:
+          type: string
+          maxLength: 2000

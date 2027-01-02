@@ -192,14 +192,38 @@ export function authorize(req, res, next) {
  *
  * @param {...string} permissions
  */
+/**
+ * True when local development skips permission gates (matches requirePermission).
+ * @param {NodeJS.ProcessEnv} [env]
+ */
+export function isLocalAuthorizationGateOpen(env = process.env) {
+    return !isRunningOnCloudRun(env)
+        && listConfiguredGroupEntries(env).length === 0
+        && !describeDevOverride(env).configured;
+}
+
+/**
+ * Require at least one effective permission (hasAccess), except the local-dev gate.
+ */
+export function requireAccess() {
+    function requireAccess(req, res, next) {
+        if (isLocalAuthorizationGateOpen()) {
+            return next();
+        }
+        const held = Array.isArray(req.user?.permissions) ? req.user.permissions : [];
+        if (held.length > 0) {
+            return next();
+        }
+        return res.status(403).json({ message: 'Forbidden: Account not permitted' });
+    }
+    return requireAccess;
+}
+
 export function requirePermission(...permissions) {
     const requiredPermissions = Object.freeze([...permissions]);
 
     function requirePermission(req, res, next) {
-        const localGateOpen = !isRunningOnCloudRun()
-            && listConfiguredGroupEntries().length === 0
-            && !describeDevOverride().configured;
-        if (localGateOpen) {
+        if (isLocalAuthorizationGateOpen()) {
             return next();
         }
 

@@ -1,5 +1,5 @@
 ---
-title: Veteran and guardian records: small things
+title: "Veteran and guardian records: small things"
 slug: records-small-things
 order: 10
 routes: [/search]

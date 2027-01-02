@@ -1,3 +1,20 @@
+import { isLocalAuthorizationGateOpen } from '../utils/auth.js';
+
+/**
+ * Wingman feature flags for GET /user/permissions.
+ * @param {object} user
+ * @param {NodeJS.ProcessEnv} [env]
+ */
+export function buildUserFeatureFlags(user, env = process.env) {
+    const permissions = Array.isArray(user?.permissions) ? user.permissions : [];
+    const helpEnabled = env.AI_HELP_ENABLED === 'true';
+    const help = helpEnabled && (permissions.length > 0 || isLocalAuthorizationGateOpen(env));
+    return {
+        help,
+        interpret: env.AI_SEARCH_INTERPRET_ENABLED === 'true'
+    };
+}
+
 /**
  * Serializer for GET /user/permissions.
  *

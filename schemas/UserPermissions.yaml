@@ -48,3 +48,11 @@ properties:
     type: string
     format: date-time
     description: When the server-side cache entry expires
+  features:
+    type: object
+    description: AI feature flags for Wingman and help discovery
+    properties:
+      help:
+        type: boolean
+      interpret:
+        type: boolean

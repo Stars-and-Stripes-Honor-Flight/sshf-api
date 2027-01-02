@@ -226,10 +226,18 @@ function extractUsage(payload) {
     const promptTokens = Number.isFinite(meta.promptTokenCount) ? meta.promptTokenCount : 0;
     const outputTokens = Number.isFinite(meta.candidatesTokenCount) ? meta.candidatesTokenCount : 0;
     const thoughtsTokens = Number.isFinite(meta.thoughtsTokenCount) ? meta.thoughtsTokenCount : 0;
+    const cachedTokens = Number.isFinite(meta.cachedContentTokenCount) ? meta.cachedContentTokenCount : 0;
     const totalTokens = Number.isFinite(meta.totalTokenCount)
         ? meta.totalTokenCount
         : promptTokens + outputTokens + thoughtsTokens;
-    return { promptTokens, outputTokens, thoughtsTokens, totalTokens };
+    return { promptTokens, outputTokens, thoughtsTokens, totalTokens, cachedTokens };
+}
+
+function buildThinkingConfig(model, options = {}) {
+    if (/gemini-3/i.test(model)) {
+        return { thinkingLevel: 'MINIMAL' };
+    }
+    return { thinkingBudget: options.thinkingBudget ?? 0 };
 }
 
 /**
@@ -264,7 +272,7 @@ export async function generateVertexJson(options = {}) {
         responseMimeType: 'application/json',
         temperature: options.temperature ?? 0.1,
         maxOutputTokens: options.maxOutputTokens ?? 1024,
-        thinkingConfig: { thinkingBudget: options.thinkingBudget ?? 0 }
+        thinkingConfig: buildThinkingConfig(model, options)
     };
     if (options.responseSchema) {
         generationConfig.responseSchema = options.responseSchema;

@@ -1,0 +1,33 @@
+type: object
+required:
+  - slug
+  - title
+  - markdown
+  - sections
+  - routes
+properties:
+  slug:
+    type: string
+    example: flights-and-roster
+  title:
+    type: string
+    example: Flights and the flight roster
+  markdown:
+    type: string
+    description: Topic Markdown without YAML front matter
+  sections:
+    type: array
+    items:
+      type: object
+      required:
+        - anchor
+        - title
+      properties:
+        anchor:
+          type: string
+        title:
+          type: string
+  routes:
+    type: array
+    items:
+      type: string

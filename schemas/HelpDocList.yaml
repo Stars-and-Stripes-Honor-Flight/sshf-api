@@ -1,0 +1,36 @@
+type: object
+required:
+  - version
+  - topics
+properties:
+  version:
+    type: string
+    example: '2.2.0'
+  topics:
+    type: array
+    items:
+      type: object
+      required:
+        - slug
+        - title
+        - order
+        - sections
+      properties:
+        slug:
+          type: string
+        title:
+          type: string
+        order:
+          type: integer
+        sections:
+          type: array
+          items:
+            type: object
+            required:
+              - anchor
+              - title
+            properties:
+              anchor:
+                type: string
+              title:
+                type: string
