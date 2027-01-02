@@ -26,7 +26,7 @@
     "express-rate-limit": "8.7.3",
     "google-auth-library": "^10.1.0",
     "googleapis": "^152.0.0",
-    "js-yaml": "^4.3.2",
+    "js-yaml": "^4.4.1",
     "swagger-ui-express": "^5.0.0",
     "yazl": "^3.3.1"
   },
