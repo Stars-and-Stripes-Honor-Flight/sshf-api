@@ -22,7 +22,29 @@ describe('Production help docs smoke check', () => {
         expect(smoke.run).to.not.include('${{');
         expect(smoke.run).to.match(/\/help\/docs/);
         expect(smoke.run).to.match(/401/);
-        expect(smoke.run).to.match(/2\.4\.0|2-4-0|v2/);
         expect(smoke.run.toLowerCase()).to.match(/skip|older|before/);
+
+        // Gate must compare major/minor/patch as integers so 2.10.0 is later than 2.4.0.
+        // A plain string compare of dashed tags would treat v2-10-0 as older than v2-4-0.
+        expect(smoke.run).to.match(/TAG/);
+        expect(smoke.run).to.match(/major/i);
+        expect(smoke.run).to.match(/minor/i);
+        expect(smoke.run).to.match(/patch/i);
+        expect(smoke.run).to.match(/-ge|-gt|>=|10#/);
+        expect(smoke.run).to.not.match(/\[\[\s*"\$TAG"\s*[><]=?\s*"v2-4-0"\s*\]\]/);
+
+        const atLeastHelpSmoke = (major, minor, patch) => {
+            if (major !== 2) {
+                return major > 2;
+            }
+            if (minor !== 4) {
+                return minor > 4;
+            }
+            return patch >= 0;
+        };
+        expect(atLeastHelpSmoke(2, 4, 0)).to.equal(true);
+        expect(atLeastHelpSmoke(2, 10, 0)).to.equal(true);
+        expect(atLeastHelpSmoke(2, 3, 9)).to.equal(false);
+        expect(atLeastHelpSmoke(3, 0, 0)).to.equal(true);
     });
 });

@@ -832,6 +832,17 @@ describe('Phase 3 route permissions', () => {
             }
         });
 
+        it('mounts aiRateLimiter immediately after requireAccess on POST /help/ask', () => {
+            const route = listRoutes().find((item) => item.key === 'POST /help/ask');
+            expect(route, 'POST /help/ask is mounted').to.exist;
+            const names = route.stack.map((layer) => layer.handle.name);
+            expect(names[0]).to.equal('authenticate');
+            expect(names[1]).to.equal('requireAccess');
+            expect(isRateLimitLayer({ handle: route.stack[2].handle, route: null })).to.equal(true);
+            expect(names.at(-1)).to.equal('postHelpAsk');
+            expect(route.stack.some((layer) => layer.handle === dbSession)).to.equal(false);
+        });
+
         it('allows every role and rejects a user with no role on all four help routes', () => {
             for (const key of HELP_ROUTES) {
                 const route = listRoutes().find((item) => item.key === key);

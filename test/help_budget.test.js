@@ -3,7 +3,7 @@
  */
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { loadModule } from './help_helpers.js';
+import { loadModule, restoreEnv } from './help_helpers.js';
 
 async function loadBudget() {
     const mod = await loadModule('../utils/ai_budget.js', 'utils/ai_budget.js');
@@ -12,9 +12,24 @@ async function loadBudget() {
     return mod;
 }
 
+async function resetSharedBudgetIfPresent() {
+    try {
+        const mod = await import('../utils/ai_budget.js');
+        if (typeof mod.resetSharedAiBudget === 'function') {
+            mod.resetSharedAiBudget();
+        }
+    } catch {
+        // Module or reset helper is not implemented yet.
+    }
+}
+
 describe('Shared AI help budget', () => {
-    afterEach(() => {
+    const originalEnv = { ...process.env };
+
+    afterEach(async () => {
         sinon.restore();
+        restoreEnv(originalEnv);
+        await resetSharedBudgetIfPresent();
     });
 
     it('defaults the shared budget to 20000000 tokens and $5.00', async () => {
@@ -25,17 +40,67 @@ describe('Shared AI help budget', () => {
         });
     });
 
-    it('exports one shared budget instance used by help and interpret', async () => {
+    it('shares one budget so exhausting help spend also blocks interpret with 429', async () => {
         const budgetMod = await loadBudget();
         expect(budgetMod.getSharedAiBudget, 'getSharedAiBudget').to.be.a('function');
-        const first = budgetMod.getSharedAiBudget();
-        const second = budgetMod.getSharedAiBudget();
-        expect(first).to.equal(second);
+        expect(budgetMod.resetSharedAiBudget, 'resetSharedAiBudget').to.be.a('function');
+        budgetMod.resetSharedAiBudget();
 
-        const searchAi = await loadModule('../routes/search-ai.js', 'routes/search-ai.js');
-        const help = await loadModule('../routes/help.js', 'routes/help.js');
-        expect(searchAi.getSearchAiBudget ?? searchAi.sharedAiBudget ?? true).to.exist;
-        expect(help.getHelpBudget ?? help.sharedAiBudget ?? true).to.exist;
+        const shared = budgetMod.getSharedAiBudget();
+        expect(budgetMod.getSharedAiBudget()).to.equal(shared);
+
+        // $5.00 cost cap: 2,000,000 output tokens * $2.50 / 1M = $5.00.
+        shared.record({ promptTokens: 0, outputTokens: 2000000, thoughtsTokens: 0 });
+        expect(shared.canSpend().allowed).to.equal(false);
+        expect(shared.canSpend().reason).to.match(/cost/i);
+
+        process.env.AI_HELP_ENABLED = 'true';
+        process.env.AI_SEARCH_INTERPRET_ENABLED = 'true';
+
+        const { createPostSearchInterpret } = await loadModule('../routes/search-ai.js', 'routes/search-ai.js');
+        const interpretQuestion = sinon.stub();
+        const interpret = createPostSearchInterpret({
+            interpretQuestion,
+            auditLog: sinon.stub()
+        });
+        const interpretRes = {
+            statusCode: null,
+            body: null,
+            status(code) {
+                this.statusCode = code;
+                return this;
+            },
+            json(payload) {
+                this.body = payload;
+                return this;
+            }
+        };
+        await interpret({
+            body: { question: 'veterans from Racine' },
+            user: { email: 'volunteer@example.org' }
+        }, interpretRes);
+        expect(interpretRes.statusCode).to.equal(429);
+        expect(interpretQuestion.called).to.equal(false);
+
+        const { createPostHelpAsk } = await loadModule('../routes/help.js', 'routes/help.js');
+        const { loadHelpDocs } = await loadModule('../models/help_docs.js', 'models/help_docs.js');
+        const { HELP_FIXTURE_DIR, createReq, createRes, userFor } = await import('./help_helpers.js');
+        const generateJson = sinon.stub();
+        const help = createPostHelpAsk({
+            generateJson,
+            docs: loadHelpDocs({ docsDir: HELP_FIXTURE_DIR }),
+            auditLog: sinon.stub()
+        });
+        const helpRes = createRes();
+        await help(createReq({
+            body: { question: 'How do I check in guardians for training?' },
+            user: userFor(['READ'])
+        }), helpRes);
+        expect(helpRes.statusCode).to.equal(429);
+        expect(generateJson.called).to.equal(false);
+
+        budgetMod.resetSharedAiBudget();
+        expect(budgetMod.getSharedAiBudget().canSpend().allowed).to.equal(true);
     });
 
     it('does not double-count cachedTokens when recording usage', async () => {

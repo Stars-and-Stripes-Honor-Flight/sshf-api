@@ -152,7 +152,8 @@ describe('POST /help/ask', () => {
         const generateJson = sinon.stub().resolves(vertexHelpResult(defaultHelpAnswer()));
         const user = userFor(['READ'], {
             email: 'volunteer@example.org',
-            name: 'Sample Volunteer'
+            firstName: 'FixtureFirst',
+            lastName: 'FixtureLast'
         });
         const handler = createPostHelpAsk({
             generateJson,
@@ -180,7 +181,8 @@ describe('POST /help/ask', () => {
         expect(combined).to.include('READ');
         expect(combined).to.include('records:read');
         expect(combined).to.not.include('volunteer@example.org');
-        expect(combined).to.not.include('Sample Volunteer');
+        expect(combined).to.not.include('FixtureFirst');
+        expect(combined).to.not.include('FixtureLast');
     });
 
     it('includes a valid allowlisted currentRoute in the prompt', async () => {
@@ -204,6 +206,32 @@ describe('POST /help/ask', () => {
 
         const prompt = generateJson.firstCall.args[0];
         expect(`${prompt.systemInstruction}\n${prompt.userText}`).to.include('/flights/details');
+    });
+
+    it('omits an unknown currentRoute from the Vertex prompt', async () => {
+        const { createPostHelpAsk } = await loadHelpRoutes();
+        process.env.AI_HELP_ENABLED = 'true';
+        const docs = await loadFixtureDocs();
+        const generateJson = sinon.stub().resolves(vertexHelpResult(defaultHelpAnswer()));
+        const handler = createPostHelpAsk({
+            generateJson,
+            docs,
+            budget: allowedBudget(),
+            auditLog: sinon.stub()
+        });
+        const res = createRes();
+        await handler(createReq({
+            body: {
+                question: 'How do I check in guardians for training?',
+                currentRoute: '/not-a-real-app-route'
+            },
+            user: userFor(['READ'])
+        }), res);
+
+        expect(res.statusCode).to.equal(200);
+        expect(generateJson.calledOnce).to.equal(true);
+        const prompt = generateJson.firstCall.args[0];
+        expect(`${prompt.systemInstruction}\n${prompt.userText}`).to.not.include('/not-a-real-app-route');
     });
 
     it('includes history in the user text, oldest first', async () => {
@@ -428,6 +456,25 @@ describe('POST /help/ask', () => {
         }), res502);
         expect(res502.statusCode).to.equal(502);
 
+        for (const parsed of [
+            { answered: true, sources: [], links: [] },
+            { answer: '', answered: true, sources: [], links: [] },
+            { answer: '   ', answered: true, sources: [], links: [] }
+        ]) {
+            const missingAnswerHandler = createPostHelpAsk({
+                generateJson: sinon.stub().resolves(vertexHelpResult(parsed)),
+                docs,
+                budget: allowedBudget(),
+                auditLog
+            });
+            const missingRes = createRes();
+            await missingAnswerHandler(createReq({
+                body: { question: 'How do I check in guardians for training?' },
+                user: userFor(['READ'])
+            }), missingRes);
+            expect(missingRes.statusCode, JSON.stringify(parsed)).to.equal(502);
+        }
+
         for (const code of ['UNAVAILABLE', 'TIMEOUT', 'CONFIG_ERROR']) {
             const unavailHandler = createPostHelpAsk({
                 generateJson: sinon.stub().rejects(new VertexAiError('Down', code)),
@@ -491,7 +538,7 @@ describe('POST /help/ask', () => {
         const docs = await loadFixtureDocs();
         const generateJson = sinon.stub().resolves(vertexHelpResult(defaultHelpAnswer({
             answer: 'Secret answer text that must not be logged.'
-        })));
+        }), { cachedTokens: 400 }));
         const lines = [];
         const handler = createPostHelpAsk({
             generateJson,
@@ -502,15 +549,48 @@ describe('POST /help/ask', () => {
             }
         });
         await handler(createReq({
-            body: { question: 'How do I check in guardians for training?' },
+            body: {
+                question: 'How do I check in guardians for training?',
+                currentRoute: '/flights/details'
+            },
             user: userFor(['READ'])
         }), createRes());
 
         expect(lines).to.have.length(1);
         expect(lines[0].event).to.equal('ai_help_ask');
+        expect(lines[0].outcome).to.equal('success');
         expect(lines[0].question).to.equal('How do I check in guardians for training?');
+        expect(lines[0].currentRoute).to.equal('/flights/details');
+        expect(lines[0].sourceCount).to.equal(1);
+        expect(lines[0].linkCount).to.equal(1);
+        expect(lines[0].cachedTokens).to.equal(400);
         expect(JSON.stringify(lines[0])).to.not.include('Secret answer text that must not be logged.');
         expect(lines[0]).to.not.have.property('answer');
+
+        const unansweredLines = [];
+        const unanswered = createPostHelpAsk({
+            generateJson: sinon.stub().resolves(vertexHelpResult(defaultHelpAnswer({
+                answer: 'I do not have that in the help docs.',
+                answered: false,
+                sources: ['getting-help#getting-help'],
+                links: []
+            }), { cachedTokens: 12 })),
+            docs,
+            budget: allowedBudget(),
+            auditLog: (payload) => {
+                unansweredLines.push(payload);
+            }
+        });
+        await unanswered(createReq({
+            body: { question: 'How do I file taxes?' },
+            user: userFor(['READ'])
+        }), createRes());
+        expect(unansweredLines).to.have.length(1);
+        expect(unansweredLines[0].event).to.equal('ai_help_ask');
+        expect(unansweredLines[0].outcome).to.equal('not_answered');
+        expect(unansweredLines[0].sourceCount).to.equal(1);
+        expect(unansweredLines[0].linkCount).to.equal(0);
+        expect(unansweredLines[0].cachedTokens).to.equal(12);
 
         const { logAiAuditEvent } = await import('../utils/ai_audit.js');
         const auditLines = [];

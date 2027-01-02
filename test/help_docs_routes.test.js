@@ -13,6 +13,7 @@ import {
     HELP_FIXTURE_DIR,
     createReq,
     createRes,
+    invokeWithStreamRes,
     loadModule,
     restoreEnv,
     userFor
@@ -112,25 +113,13 @@ describe('Help docs routes', () => {
         const docs = await loadFixtureDocs();
         const handler = handlerFor(help, 'getHelpAsset', docs);
 
-        const ok = createRes();
-        const chunks = [];
-        ok.write = (chunk) => {
-            chunks.push(chunk);
-            return true;
-        };
-        ok.end = (chunk) => {
-            if (chunk) {
-                chunks.push(chunk);
-            }
-            ok.body = Buffer.concat(chunks.map((item) => Buffer.from(item)));
-            return ok;
-        };
-        await handler(createReq({
+        const ok = await invokeWithStreamRes(handler, createReq({
             user: userFor(['READ']),
             params: { file: 'sample-figure.png' }
-        }), ok);
+        }));
         const bytes = Buffer.isBuffer(ok.body) ? ok.body : Buffer.from(ok.body ?? []);
         expect(bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).to.equal(true);
+        expect(ok.headers['cache-control']).to.equal('private, max-age=3600');
 
         for (const file of ['../00-overview.md', '..%2f00-overview.md', 'sample-figure.jpg', 'unknown.png', 'Sample-Figure.png']) {
             const res = createRes();
@@ -157,14 +146,13 @@ describe('Help docs routes', () => {
         const help = await loadHelpRoutes();
         const docs = await loadFixtureDocs();
         const handler = handlerFor(help, 'getHelpAsset', docs);
-        const res = createRes();
-        res.write = () => true;
-        res.end = () => res;
-        await handler(createReq({
+        const res = await invokeWithStreamRes(handler, createReq({
             user: userFor(['READ']),
             params: { file: 'sample-figure.png' }
-        }), res);
+        }));
         expect(res.headers['cache-control']).to.equal('private, max-age=3600');
+        const bytes = Buffer.isBuffer(res.body) ? res.body : Buffer.from(res.body ?? []);
+        expect(bytes.length).to.be.greaterThan(0);
     });
 
     it('returns 403 on Cloud Run for a roleless user on all four help endpoints', async () => {

@@ -115,10 +115,14 @@ describe('Help docs loader', () => {
             'help_docs.js'
         );
         const source = fs.readFileSync(sourcePath, 'utf8');
-        expect(source).to.match(/path\.join|from 'node:path'|from \"node:path\"/);
-        expect(source).to.include('fileURLToPath');
-        expect(source).to.not.match(/['"`]docs\/help/);
-        expect(source).to.not.match(/docs\\\\help/);
+        const code = source
+            .replace(/\/\*[\s\S]*?\*\//g, '')
+            .replace(/^\s*\/\/.*$/gm, '')
+            .replace(/([^:])\/\/.*$/gm, '$1');
+        expect(code).to.match(/path\.join|from 'node:path'|from \"node:path\"/);
+        expect(code).to.include('fileURLToPath');
+        expect(code).to.not.match(/['"`]docs\/help/);
+        expect(code).to.not.match(/docs\\\\help/);
     });
 
     it('loads every real docs/help markdown file with unique slugs, anchors, images, and allowlisted routes', async () => {

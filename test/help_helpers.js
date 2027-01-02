@@ -3,6 +3,7 @@
  * Fixture docs are synthetic and contain no personal data.
  */
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { expect } from 'chai';
 import sinon from 'sinon';
@@ -67,10 +68,79 @@ export function createRes() {
 export function userFor(roleIds, extras = {}) {
     return {
         email: extras.email ?? 'volunteer@example.org',
-        name: extras.name ?? 'Sample Volunteer',
+        firstName: extras.firstName ?? 'FixtureFirst',
+        lastName: extras.lastName ?? 'FixtureLast',
         authorizationRoles: [...roleIds],
         permissions: permissionsForRoles(roleIds)
     };
+}
+
+/**
+ * Express-like response that can receive a piped fs read stream.
+ * Collects bytes and resolves `completed` after the writable side finishes.
+ */
+export function createStreamRes() {
+    const res = new PassThrough();
+    const chunks = [];
+    res.statusCode = null;
+    res.headers = {};
+    res.body = null;
+    res.status = function status(code) {
+        this.statusCode = code;
+        return this;
+    };
+    res.setHeader = function setHeader(name, value) {
+        this.headers[String(name).toLowerCase()] = value;
+        return this;
+    };
+    res.getHeader = function getHeader(name) {
+        return this.headers[String(name).toLowerCase()];
+    };
+    res.type = function type(value) {
+        const mapped = value === 'png' ? 'image/png' : value;
+        this.setHeader('Content-Type', mapped);
+        return this;
+    };
+    res.writeHead = function writeHead(code, headers) {
+        this.statusCode = code;
+        if (headers && typeof headers === 'object') {
+            for (const [name, value] of Object.entries(headers)) {
+                this.setHeader(name, value);
+            }
+        }
+        return this;
+    };
+    res.json = function json(payload) {
+        this.body = payload;
+        this.end(JSON.stringify(payload));
+        return this;
+    };
+    res.send = function send(payload) {
+        this.end(payload);
+        return this;
+    };
+    res.completed = new Promise((resolve, reject) => {
+        res.on('data', (chunk) => {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        });
+        res.on('end', () => {
+            if (chunks.length > 0) {
+                res.body = Buffer.concat(chunks);
+            } else if (res.body == null) {
+                res.body = Buffer.alloc(0);
+            }
+            resolve(res);
+        });
+        res.on('error', reject);
+    });
+    return res;
+}
+
+export async function invokeWithStreamRes(handler, req) {
+    const res = createStreamRes();
+    await handler(req, res);
+    await res.completed;
+    return res;
 }
 
 export function createReq({ body, user, params, query } = {}) {
