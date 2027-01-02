@@ -403,7 +403,7 @@ export const getHelpAsset = createGetHelpAsset();
  *         required: true
  *         schema:
  *           type: string
- *           pattern: '^[a-z0-9-]+\\.png$'
+ *           pattern: '^[a-z0-9-]+\.png$'
  *     responses:
  *       200:
  *         description: PNG bytes
