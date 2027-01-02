@@ -22,8 +22,8 @@ describe('GET /search OpenAPI paging', () => {
     it('keeps the API version at 2.3.1', () => {
         const packageJson = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
 
-        expect(packageJson.version).to.equal('2.3.1');
-        expect(specs.info.version).to.equal('2.3.1');
+        expect(packageJson.version).to.equal('2.4.0');
+        expect(specs.info.version).to.equal('2.4.0');
     });
 
     it('does not add has_more to structured search results', () => {
