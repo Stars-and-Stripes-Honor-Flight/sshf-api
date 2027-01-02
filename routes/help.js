@@ -181,6 +181,10 @@ export function createPostHelpAsk(deps = {}) {
                 currentRoute: parsedRequest.currentRoute
             };
 
+            if (error instanceof VertexAiError) {
+                console.error('Vertex AI error:', error.code, error.status ?? '');
+            }
+
             if (
                 error?.code === 'INVALID_MODEL_OUTPUT'
                 || (error instanceof VertexAiError && error.code === 'INVALID_RESPONSE')
@@ -193,12 +197,8 @@ export function createPostHelpAsk(deps = {}) {
                 error instanceof VertexAiError
                 && (error.code === 'UNAVAILABLE' || error.code === 'TIMEOUT' || error.code === 'CONFIG_ERROR')
             ) {
-                auditLog({ ...commonAudit, outcome: 'unavailable' });
+                auditLog({ ...commonAudit, outcome: error.code.toLowerCase() });
                 return res.status(503).json({ error: 'AI help is currently unavailable' });
-            }
-
-            if (error instanceof VertexAiError) {
-                console.error('Vertex AI error:', error.code, error.status ?? '');
             }
 
             auditLog({ ...commonAudit, outcome: 'error' });
@@ -266,7 +266,12 @@ export function createGetHelpAsset(deps = {}) {
         stream.on('error', () => {
             if (!res.headersSent) {
                 res.status(404).json({ error: 'Help asset not found' });
+            } else {
+                res.destroy();
             }
+        });
+        res.on('close', () => {
+            stream.destroy();
         });
         stream.pipe(res);
     };

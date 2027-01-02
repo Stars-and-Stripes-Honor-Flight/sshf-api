@@ -116,4 +116,13 @@ describe('HelpAskRequest model', () => {
         expect(unknown.question).to.equal('How do I check in?');
         expect([null, undefined, '', '/not-a-real-app-route']).to.include(unknown.currentRoute);
     });
+
+    it('rejects currentRoute longer than 200 characters including the query string', async () => {
+        const { HelpAskRequest } = await loadRequestModel();
+        const longQuery = `?${'q'.repeat(201)}`;
+        expect(() => new HelpAskRequest({
+            question: 'How do I check in?',
+            currentRoute: `/flights/details${longQuery}`
+        })).to.throw(/currentRoute is too long/i);
+    });
 });

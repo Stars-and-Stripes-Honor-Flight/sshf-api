@@ -147,7 +147,7 @@ export function buildHelpSystemInstruction(docs, context) {
     const routes = helpRoutesForUser(permissions);
 
     const dynamicParts = [
-        `roles: ${JSON.stringify(roles.sort())}`,
+        `roles: ${JSON.stringify([...roles].sort())}`,
         `permissions: ${JSON.stringify([...permissions].sort())}`
     ];
     if (context.currentRoute) {

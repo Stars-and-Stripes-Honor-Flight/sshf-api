@@ -160,8 +160,7 @@ jobs:
           echo "Smoke testing $TAG_URL"
           # /api-docs is public; a successful response proves the revision boots.
           curl -fsSL --retry 3 --retry-delay 5 "$TAG_URL/api-docs/" -o /dev/null
-          IFS='-' read -r TAG_VER _ <<< "${TAG#v}"
-          IFS='-' read -r MAJOR MINOR PATCH <<< "$TAG_VER"
+          IFS='-' read -r MAJOR MINOR PATCH _ <<< "${TAG#v}"
           MAJOR=${MAJOR:-0}; MINOR=${MINOR:-0}; PATCH=${PATCH:-0}
           at_least_help_smoke() {
             if [[ "$1" -ne 2 ]]; then

@@ -9,11 +9,15 @@ guideVersion: 2.2.0
 
 # Themes and phone {#themes-and-phone}
 
+## Light and dark themes {#light-and-dark-themes}
+
 Prefer bright daylight readability? Or a softer screen for late-night call lists?
 
 Click your **profile picture** (top right) and choose **Dark Mode** or **Light Mode** (moon and sun icons). The same menu has **Account** and **Sign out**. Your eyes will thank you; the data stays the same either way. For even more room, collapse the left sidebar with the button at its top [Section 2](/help/access-levels#access-levels).
 
 ![A flight page in dark mode.](img/11-dark-mode-roster.png)
+
+## It works great on a phone {#it-works-great-on-a-phone}
 
 One of the nicest upsides of this Logistics App: it's built to work on phones and tablets, not only on a desktop browser.
 

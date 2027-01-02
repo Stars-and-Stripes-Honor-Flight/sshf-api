@@ -1,6 +1,7 @@
 import { getHelpRoute, userMayOpenHelpRoute } from '../utils/help_routes.js';
 
-const URL_PATTERN = /https?:\/\/\S+/gi;
+const MARKDOWN_LINK_URL = /\[([^\]]*)\]\(\s*https?:\/\/[^)]+\)/gi;
+const BARE_URL_PATTERN = /https?:\/\/\S+/gi;
 const MAX_SOURCES = 3;
 const MAX_LINKS = 3;
 
@@ -13,7 +14,12 @@ export function stripUrlsFromAnswer(answer) {
     if (typeof answer !== 'string') {
         return '';
     }
-    return answer.replace(URL_PATTERN, '').replace(/\s{2,}/g, ' ').trim();
+    return answer
+        .replace(MARKDOWN_LINK_URL, '$1')
+        .replace(BARE_URL_PATTERN, '')
+        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/[ \t]+$/gm, '')
+        .trim();
 }
 
 /**

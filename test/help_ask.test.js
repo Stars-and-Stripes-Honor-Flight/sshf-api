@@ -363,6 +363,32 @@ describe('POST /help/ask', () => {
         expect(res.body.answer).to.not.match(/https?:\/\//);
     });
 
+    it('strips markdown links and bare URLs without collapsing paragraph breaks', async () => {
+        const { createPostHelpAsk } = await loadHelpRoutes();
+        process.env.AI_HELP_ENABLED = 'true';
+        const docs = await loadFixtureDocs();
+        const generateJson = sinon.stub().resolves(vertexHelpResult(defaultHelpAnswer({
+            answer: '1. Open [Flights](https://example.invalid/flights)\n\n2. Tap Training.\nhttps://example.invalid/extra'
+        })));
+        const handler = createPostHelpAsk({
+            generateJson,
+            docs,
+            budget: allowedBudget(),
+            auditLog: sinon.stub()
+        });
+        const res = createRes();
+        await handler(createReq({
+            body: { question: 'How do I check in guardians for training?' },
+            user: userFor(['READ'])
+        }), res);
+
+        expect(res.statusCode).to.equal(200);
+        expect(res.body.answer).to.include('1. Open Flights');
+        expect(res.body.answer).to.include('\n\n2. Tap Training.');
+        expect(res.body.answer).to.not.match(/https?:\/\//);
+        expect(res.body.answer).to.not.include(']( ');
+    });
+
     it('passes answered:false through with the getting-help source if cited', async () => {
         const { createPostHelpAsk } = await loadHelpRoutes();
         process.env.AI_HELP_ENABLED = 'true';

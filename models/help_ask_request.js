@@ -25,13 +25,14 @@ function normalizeCurrentRoute(raw) {
     if (CONTROL_CHARS.test(raw)) {
         throw new Error('Validation failed: control characters are not allowed');
     }
-    let route = trimIfString(raw);
+    const trimmed = trimIfString(raw);
+    if (trimmed.length > 200) {
+        throw new Error('Validation failed: currentRoute is too long');
+    }
+    let route = trimmed;
     const queryIndex = route.indexOf('?');
     if (queryIndex >= 0) {
         route = route.slice(0, queryIndex);
-    }
-    if (route.length > 200) {
-        throw new Error('Validation failed: currentRoute is too long');
     }
     if (route.length > 0 && !isHelpRouteAllowlisted(route)) {
         return undefined;

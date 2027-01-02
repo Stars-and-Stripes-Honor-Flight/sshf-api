@@ -32,6 +32,14 @@ describe('Production help docs smoke check', () => {
         expect(smoke.run).to.match(/patch/i);
         expect(smoke.run).to.match(/-ge|-gt|>=|10#/);
         expect(smoke.run).to.not.match(/\[\[\s*"\$TAG"\s*[><]=?\s*"v2-4-0"\s*\]\]/);
+        expect(smoke.run).to.match(/IFS='-' read -r MAJOR MINOR PATCH/);
+        expect(smoke.run).not.to.match(/TAG_VER/);
+
+        function parseRevisionTag(tag) {
+            const body = tag.replace(/^v/, '');
+            const [major, minor, patch] = body.split('-');
+            return { major: Number(major), minor: Number(minor), patch: Number(patch) };
+        }
 
         const atLeastHelpSmoke = (major, minor, patch) => {
             if (major !== 2) {
@@ -46,5 +54,10 @@ describe('Production help docs smoke check', () => {
         expect(atLeastHelpSmoke(2, 10, 0)).to.equal(true);
         expect(atLeastHelpSmoke(2, 3, 9)).to.equal(false);
         expect(atLeastHelpSmoke(3, 0, 0)).to.equal(true);
+
+        const v240 = parseRevisionTag('v2-4-0');
+        expect(atLeastHelpSmoke(v240.major, v240.minor, v240.patch)).to.equal(true);
+        const v239 = parseRevisionTag('v2-3-9');
+        expect(atLeastHelpSmoke(v239.major, v239.minor, v239.patch)).to.equal(false);
     });
 });

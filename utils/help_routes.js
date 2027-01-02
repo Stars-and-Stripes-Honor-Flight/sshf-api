@@ -1,3 +1,5 @@
+import { isLocalAuthorizationGateOpen } from './auth.js';
+
 /**
  * sshf-ui route allowlist for help links and currentRoute grounding.
  * Labels are authoritative; the model returns routes only.
@@ -11,7 +13,7 @@ export const HELP_ROUTES = Object.freeze([
     { route: '/waitlist', label: 'Waitlist', permission: 'records:read' },
     { route: '/recent-activity', label: 'Recent Activity', permission: 'records:read' },
     { route: '/reports', label: 'Reports', permission: 'exports:read' },
-    { route: '/query', label: 'Ad-hoc Query', permission: 'exports:read' },
+    { route: '/query', label: 'Ad-hoc Query', permission: 'records:read' },
     { route: '/review/applications', label: 'Application Review', permission: 'applications:review' },
     { route: '/help', label: 'Help', permission: null }
 ]);
@@ -39,14 +41,17 @@ export function getHelpRoute(route) {
  * @returns {Array<{ route: string, label: string }>}
  */
 export function helpRoutesForUser(permissions) {
-    const held = Array.isArray(permissions) && permissions.length > 0 ? permissions : [];
-    const open = held.length === 0;
+    const held = Array.isArray(permissions) ? permissions : [];
+    const openAll = held.length === 0 && isLocalAuthorizationGateOpen();
     return HELP_ROUTES
         .filter((entry) => {
             if (entry.permission === null) {
-                return open || held.length > 0;
+                return openAll || held.length > 0;
             }
-            return open || held.includes(entry.permission);
+            if (held.length === 0) {
+                return openAll;
+            }
+            return held.includes(entry.permission);
         })
         .map((entry) => ({ route: entry.route, label: entry.label }));
 }
@@ -63,7 +68,7 @@ export function userMayOpenHelpRoute(route, permissions) {
     }
     const held = Array.isArray(permissions) ? permissions : [];
     if (held.length === 0) {
-        return true;
+        return isLocalAuthorizationGateOpen();
     }
     if (entry.permission === null) {
         return true;
