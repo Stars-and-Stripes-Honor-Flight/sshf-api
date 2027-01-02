@@ -154,4 +154,28 @@ describe('Help docs loader', () => {
         const markdownFiles = fs.readdirSync(REAL_HELP_DOCS_DIR).filter((name) => name.endsWith('.md'));
         expect(markdownFiles.length).to.equal(topics.length);
     });
+
+    it('keeps independently citable theme and phone sections in the shipped topics', async () => {
+        const { loadHelpDocs } = await loadHelpDocsModule();
+        const docs = loadHelpDocs({ docsDir: REAL_HELP_DOCS_DIR });
+        const topic = topicBySlug(docs, 'themes-and-phone');
+        expect(topic.sections.map((section) => section.anchor)).to.include.members([
+            'themes-and-phone',
+            'light-and-dark-themes',
+            'it-works-great-on-a-phone'
+        ]);
+        expect(topic.markdown).to.include('## Light and dark themes {#light-and-dark-themes}');
+        expect(topic.markdown).to.include('## It works great on a phone {#it-works-great-on-a-phone}');
+    });
+
+    it('does not ship the one-off v2.2.0 guide conversion script', () => {
+        const scriptPath = path.join(
+            path.dirname(fileURLToPath(import.meta.url)),
+            '..',
+            'scripts',
+            'help',
+            'convert_guide_v220.mjs'
+        );
+        expect(fs.existsSync(scriptPath), scriptPath).to.equal(false);
+    });
 });

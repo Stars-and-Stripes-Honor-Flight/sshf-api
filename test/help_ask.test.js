@@ -530,6 +530,105 @@ describe('POST /help/ask', () => {
         expect(res500.statusCode).to.equal(500);
     });
 
+    it('logs VertexAiError code and status before returning 502 or 503', async () => {
+        const { createPostHelpAsk } = await loadHelpRoutes();
+        const { VertexAiError } = await import('../utils/vertex_ai.js');
+        process.env.AI_HELP_ENABLED = 'true';
+        const docs = await loadFixtureDocs();
+        const errorLog = sinon.stub(console, 'error');
+
+        const invalidHandler = createPostHelpAsk({
+            generateJson: sinon.stub().rejects(new VertexAiError('Bad JSON', 'INVALID_RESPONSE', { status: 400 })),
+            docs,
+            budget: allowedBudget(),
+            auditLog: sinon.stub()
+        });
+        const res502 = createRes();
+        await invalidHandler(createReq({
+            body: { question: 'How do I check in guardians for training?' },
+            user: userFor(['READ'])
+        }), res502);
+        expect(res502.statusCode).to.equal(502);
+        expect(errorLog.called).to.equal(true);
+        expect(errorLog.getCalls().some((call) => (
+            String(call.args[0]).includes('Vertex AI error:')
+            && call.args.includes('INVALID_RESPONSE')
+            && call.args.includes(400)
+        ))).to.equal(true);
+
+        errorLog.resetHistory();
+        const timeoutHandler = createPostHelpAsk({
+            generateJson: sinon.stub().rejects(new VertexAiError('Timed out', 'TIMEOUT', { status: 504 })),
+            docs,
+            budget: allowedBudget(),
+            auditLog: sinon.stub()
+        });
+        const res503 = createRes();
+        await timeoutHandler(createReq({
+            body: { question: 'How do I check in guardians for training?' },
+            user: userFor(['READ'])
+        }), res503);
+        expect(res503.statusCode).to.equal(503);
+        expect(errorLog.getCalls().some((call) => (
+            String(call.args[0]).includes('Vertex AI error:')
+            && call.args.includes('TIMEOUT')
+            && call.args.includes(504)
+        ))).to.equal(true);
+    });
+
+    it('records timeout, config_error, and unavailable as distinct audit outcomes', async () => {
+        const { createPostHelpAsk } = await loadHelpRoutes();
+        const { VertexAiError } = await import('../utils/vertex_ai.js');
+        process.env.AI_HELP_ENABLED = 'true';
+        const docs = await loadFixtureDocs();
+
+        for (const [code, outcome] of [
+            ['UNAVAILABLE', 'unavailable'],
+            ['TIMEOUT', 'timeout'],
+            ['CONFIG_ERROR', 'config_error']
+        ]) {
+            const lines = [];
+            const handler = createPostHelpAsk({
+                generateJson: sinon.stub().rejects(new VertexAiError('Down', code)),
+                docs,
+                budget: allowedBudget(),
+                auditLog: (payload) => {
+                    lines.push(payload);
+                }
+            });
+            const res = createRes();
+            await handler(createReq({
+                body: { question: 'How do I check in guardians for training?' },
+                user: userFor(['READ'])
+            }), res);
+            expect(res.statusCode, code).to.equal(503);
+            expect(lines, code).to.have.length(1);
+            expect(lines[0].outcome, code).to.equal(outcome);
+        }
+    });
+
+    it('does not reorder req.user.authorizationRoles when building the help prompt', async () => {
+        const { createPostHelpAsk } = await loadHelpRoutes();
+        process.env.AI_HELP_ENABLED = 'true';
+        const docs = await loadFixtureDocs();
+        const generateJson = sinon.stub().resolves(vertexHelpResult(defaultHelpAnswer()));
+        const handler = createPostHelpAsk({
+            generateJson,
+            docs,
+            budget: allowedBudget(),
+            auditLog: sinon.stub()
+        });
+        const user = userFor(['REVIEW', 'READ']);
+        const originalRoles = [...user.authorizationRoles];
+        await handler(createReq({
+            body: { question: 'How do I check in guardians for training?' },
+            user
+        }), createRes());
+        expect(user.authorizationRoles).to.deep.equal(originalRoles);
+        expect(generateJson.firstCall.args[0].systemInstruction).to.include('"READ"');
+        expect(generateJson.firstCall.args[0].systemInstruction).to.include('"REVIEW"');
+    });
+
     it('mounts POST /help/ask without dbSession and does not call CouchDB', async () => {
         const { createPostHelpAsk } = await loadHelpRoutes();
         process.env.AI_HELP_ENABLED = 'true';

@@ -7,12 +7,15 @@
  * - getHelpAsset / createGetHelpAsset
  */
 import { expect } from 'chai';
+import fs from 'node:fs';
+import { PassThrough } from 'node:stream';
 import sinon from 'sinon';
 import { app } from '../index.js';
 import {
     HELP_FIXTURE_DIR,
     createReq,
     createRes,
+    createStreamRes,
     invokeWithStreamRes,
     loadModule,
     restoreEnv,
@@ -153,6 +156,51 @@ describe('Help docs routes', () => {
         expect(res.headers['cache-control']).to.equal('private, max-age=3600');
         const bytes = Buffer.isBuffer(res.body) ? res.body : Buffer.from(res.body ?? []);
         expect(bytes.length).to.be.greaterThan(0);
+    });
+
+    it('destroys the response when the asset stream errors after headers are sent', async () => {
+        const help = await loadHelpRoutes();
+        const docs = await loadFixtureDocs();
+        const handler = handlerFor(help, 'getHelpAsset', docs);
+        const stream = new PassThrough();
+        const createReadStream = sinon.stub(fs, 'createReadStream').returns(stream);
+        const res = createStreamRes();
+        res.headersSent = true;
+        let destroyed = false;
+        const originalDestroy = res.destroy.bind(res);
+        res.destroy = (...args) => {
+            destroyed = true;
+            return originalDestroy(...args);
+        };
+
+        await handler(createReq({
+            user: userFor(['READ']),
+            params: { file: 'sample-figure.png' }
+        }), res);
+        expect(createReadStream.called).to.equal(true);
+        stream.emit('error', new Error('disk read failed'));
+        expect(destroyed).to.equal(true);
+    });
+
+    it('destroys the asset read stream when the client closes the response', async () => {
+        const help = await loadHelpRoutes();
+        const docs = await loadFixtureDocs();
+        const handler = handlerFor(help, 'getHelpAsset', docs);
+        const stream = new PassThrough();
+        sinon.stub(fs, 'createReadStream').returns(stream);
+        const res = createStreamRes();
+
+        await handler(createReq({
+            user: userFor(['READ']),
+            params: { file: 'sample-figure.png' }
+        }), res);
+        expect(stream.destroyed).to.equal(false);
+        const closed = new Promise((resolve) => {
+            res.once('close', resolve);
+        });
+        res.destroy();
+        await closed;
+        expect(stream.destroyed).to.equal(true);
     });
 
     it('returns 403 on Cloud Run for a roleless user on all four help endpoints', async () => {

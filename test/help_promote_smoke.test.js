@@ -1,6 +1,7 @@
 /**
  * Production smoke check for GET /help/docs (issue #250, plan item 45).
- * Workflow tests keep their existing assertions; this file adds the help check.
+ * The version gate lives in scripts/ci/version-at-least.mjs; this file
+ * asserts the promote workflow calls that script instead of parsing the tag in bash.
  */
 import { expect } from 'chai';
 import fs from 'node:fs';
@@ -24,40 +25,14 @@ describe('Production help docs smoke check', () => {
         expect(smoke.run).to.match(/401/);
         expect(smoke.run.toLowerCase()).to.match(/skip|older|before/);
 
-        // Gate must compare major/minor/patch as integers so 2.10.0 is later than 2.4.0.
-        // A plain string compare of dashed tags would treat v2-10-0 as older than v2-4-0.
-        expect(smoke.run).to.match(/TAG/);
-        expect(smoke.run).to.match(/major/i);
-        expect(smoke.run).to.match(/minor/i);
-        expect(smoke.run).to.match(/patch/i);
-        expect(smoke.run).to.match(/-ge|-gt|>=|10#/);
+        expect(smoke.run).to.match(/node\s+scripts\/ci\/version-at-least\.mjs/);
+        expect(smoke.run).to.match(/["']?\$TAG["']?/);
+        expect(smoke.run).to.match(/2\.4\.0/);
+        expect(smoke.run).to.not.match(/\bMAJOR\b/);
+        expect(smoke.run).to.not.match(/\bMINOR\b/);
+        expect(smoke.run).to.not.match(/\bPATCH\b/);
+        expect(smoke.run).to.not.match(/IFS=['"]-['"]\s+read/);
+        expect(smoke.run).to.not.match(/at_least_help_smoke/);
         expect(smoke.run).to.not.match(/\[\[\s*"\$TAG"\s*[><]=?\s*"v2-4-0"\s*\]\]/);
-        expect(smoke.run).to.match(/IFS='-' read -r MAJOR MINOR PATCH/);
-        expect(smoke.run).not.to.match(/TAG_VER/);
-
-        function parseRevisionTag(tag) {
-            const body = tag.replace(/^v/, '');
-            const [major, minor, patch] = body.split('-');
-            return { major: Number(major), minor: Number(minor), patch: Number(patch) };
-        }
-
-        const atLeastHelpSmoke = (major, minor, patch) => {
-            if (major !== 2) {
-                return major > 2;
-            }
-            if (minor !== 4) {
-                return minor > 4;
-            }
-            return patch >= 0;
-        };
-        expect(atLeastHelpSmoke(2, 4, 0)).to.equal(true);
-        expect(atLeastHelpSmoke(2, 10, 0)).to.equal(true);
-        expect(atLeastHelpSmoke(2, 3, 9)).to.equal(false);
-        expect(atLeastHelpSmoke(3, 0, 0)).to.equal(true);
-
-        const v240 = parseRevisionTag('v2-4-0');
-        expect(atLeastHelpSmoke(v240.major, v240.minor, v240.patch)).to.equal(true);
-        const v239 = parseRevisionTag('v2-3-9');
-        expect(atLeastHelpSmoke(v239.major, v239.minor, v239.patch)).to.equal(false);
     });
 });
