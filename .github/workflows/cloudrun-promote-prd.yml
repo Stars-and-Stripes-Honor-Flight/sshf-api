@@ -40,6 +40,11 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      - name: 'Set up Node.js'
+        uses: 'actions/setup-node@v4'
+        with:
+          node-version: '20'
+
       # Untrusted values (release tag, dispatch input) are passed through env
       # and validated before use; never interpolate them into run scripts.
       - name: 'Resolve version and commit'
@@ -160,20 +165,7 @@ jobs:
           echo "Smoke testing $TAG_URL"
           # /api-docs is public; a successful response proves the revision boots.
           curl -fsSL --retry 3 --retry-delay 5 "$TAG_URL/api-docs/" -o /dev/null
-          IFS='-' read -r MAJOR MINOR PATCH _ <<< "${TAG#v}"
-          MAJOR=${MAJOR:-0}; MINOR=${MINOR:-0}; PATCH=${PATCH:-0}
-          at_least_help_smoke() {
-            if [[ "$1" -ne 2 ]]; then
-              [[ "$1" -gt 2 ]]
-              return
-            fi
-            if [[ "$2" -ne 4 ]]; then
-              [[ "$2" -gt 4 ]]
-              return
-            fi
-            [[ "$3" -ge 0 ]]
-          }
-          if at_least_help_smoke "$MAJOR" "$MINOR" "$PATCH"; then
+          if node scripts/ci/version-at-least.mjs "$TAG" 2.4.0; then
             HELP_STATUS=$(curl -sS -o /dev/null -w '%{http_code}' --retry 3 --retry-delay 5 "$TAG_URL/help/docs")
             if [[ "$HELP_STATUS" != "401" ]]; then
               echo "::error::GET /help/docs returned $HELP_STATUS; expected 401"
