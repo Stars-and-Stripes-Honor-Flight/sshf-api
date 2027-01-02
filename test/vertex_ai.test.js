@@ -165,7 +165,8 @@ describe('Vertex AI client utility', () => {
             promptTokens: 1400,
             outputTokens: 95,
             thoughtsTokens: 0,
-            totalTokens: 1495
+            totalTokens: 1495,
+            cachedTokens: 0
         });
         expect(result.model).to.equal('gemini-2.5-flash');
         expect(result.location).to.equal('us-central1');

@@ -1,4 +1,4 @@
-import { UserPermissions } from '../models/user_permissions.js';
+import { UserPermissions, buildUserFeatureFlags } from '../models/user_permissions.js';
 
 /**
  * @swagger
@@ -11,8 +11,9 @@ import { UserPermissions } from '../models/user_permissions.js';
  *       permissions list. roles lists only the roles granted directly by
  *       group membership (a FULL user is ["FULL"], not READ and WRITE).
  *       permissions is the effective union, including inheritance. Group
- *       emails are omitted. The API still enforces permissions on each
- *       data route.
+ *       emails are omitted. features exposes AI_HELP_ENABLED and
+ *       AI_SEARCH_INTERPRET_ENABLED for Wingman without calling /search/catalog.
+ *       The API still enforces permissions on each data route.
  *     tags: [User]
  *     security:
  *       - GoogleAuth: []
@@ -38,5 +39,8 @@ import { UserPermissions } from '../models/user_permissions.js';
  */
 export function getUserPermissions(req, res) {
     res.setHeader('Cache-Control', 'no-store');
-    res.status(200).json(new UserPermissions(req.user).toJSON());
+    res.status(200).json({
+        ...new UserPermissions(req.user).toJSON(),
+        features: buildUserFeatureFlags(req.user)
+    });
 }

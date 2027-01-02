@@ -1,4 +1,4 @@
-const DEFAULT_MAX_TOKENS = 500000;
+const DEFAULT_MAX_TOKENS = 20000000;
 const DEFAULT_MAX_COST_USD = 5;
 
 // Gemini 2.5 Flash standard Vertex pricing (USD per 1M tokens)
@@ -142,4 +142,24 @@ export function createAiBudget(options = {}) {
         record,
         snapshot
     };
+}
+
+let sharedAiBudget = null;
+
+/**
+ * Shared daily AI budget for interpret and help.
+ */
+export function getSharedAiBudget(options = {}) {
+    if (!sharedAiBudget) {
+        sharedAiBudget = createAiBudget(options);
+    }
+    return sharedAiBudget;
+}
+
+/**
+ * Reset the shared budget instance (tests).
+ */
+export function resetSharedAiBudget(options = {}) {
+    sharedAiBudget = createAiBudget(options);
+    return sharedAiBudget;
 }

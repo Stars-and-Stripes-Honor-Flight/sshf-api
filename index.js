@@ -9,7 +9,7 @@ import { swaggerUiServe, swaggerUiSetup } from './swagger/swagger-ui.js';
 import { dbSession, reviewDbSession } from './utils/db.js';
 import { buildCorsOptions } from './utils/cors.js';
 import { authenticateIntake } from './utils/intake_auth.js';
-import { requirePermission, assertGroupAuthorizationConfigured } from './utils/auth.js';
+import { requirePermission, requireAccess, assertGroupAuthorizationConfigured } from './utils/auth.js';
 import { ensureAuthorizationGroupsExist, resolveAuthorizationGroups } from './utils/groups.js';
 import { ROUTE_PERMISSIONS, listConfiguredGroupEntries, startupWarnings } from './utils/permissions.js';
 import { createMembershipCache } from './utils/membership_cache.js';
@@ -30,6 +30,14 @@ import { getUserPermissions } from './routes/user.js';
 import { getSearch } from './routes/search.js';
 import { getSearchCatalog, postStructuredSearch } from './routes/search-structured.js';
 import { postSearchInterpret } from './routes/search-ai.js';
+import {
+    postHelpAsk,
+    getHelpDocs,
+    getHelpDoc,
+    getHelpAsset,
+    setDefaultHelpDocs
+} from './routes/help.js';
+import { loadHelpDocs, DEFAULT_HELP_DOCS_DIR } from './models/help_docs.js';
 import { postQuery } from './routes/query.js';
 import { createDocument, retrieveDocument, updateDocument, deleteDocument, listDocumentRevisions, diffDocument } from './routes/docs.js';
 import {
@@ -218,6 +226,12 @@ app.get('/user/permissions', authenticate, getUserPermissions);
 app.get("/search", authenticate, requireRoutePermission('GET', '/search'), dbSession, getSearch);
 app.get('/search/catalog', authenticate, requireRoutePermission('GET', '/search/catalog'), getSearchCatalog);
 app.use(express.json()); // for parsing application/json
+
+app.post('/help/ask', authenticate, requireAccess(), aiRateLimiter, postHelpAsk);
+app.get('/help/docs', authenticate, requireAccess(), getHelpDocs);
+app.get('/help/docs/:slug', authenticate, requireAccess(), getHelpDoc);
+app.get('/help/assets/:file', authenticate, requireAccess(), getHelpAsset);
+
 app.post('/search/structured', authenticate, requireRoutePermission('POST', '/search/structured'), dbSession, postStructuredSearch);
 app.post('/search/interpret', authenticate, requireRoutePermission('POST', '/search/interpret'), aiRateLimiter, postSearchInterpret);
 app.post("/query", authenticate, requireRoutePermission('POST', '/query'), dbSession, postQuery);
@@ -326,6 +340,24 @@ app.use('/api-docs', swaggerUiServe, swaggerUiSetup);
 // role variable, a malformed group email, AUTHZ_DEV_OVERRIDE_ROLES, or a
 // configured group Directory cannot find. Local development (no K_SERVICE)
 // warns and continues. The local override is never honored on Cloud Run.
+/**
+ * Load help docs before listening. Exits on failure when exit() is provided.
+ * @param {{ docsDir?: string, exit?: (code: number) => void, listen?: Function }} [options]
+ */
+export async function validateHelpDocs(options = {}) {
+    const docsDir = options.docsDir ?? DEFAULT_HELP_DOCS_DIR;
+    const exitFn = options.exit ?? process.exit;
+    try {
+        const docs = loadHelpDocs({ docsDir });
+        setDefaultHelpDocs(docs);
+        return docs;
+    } catch (error) {
+        console.error(error?.message ?? error);
+        exitFn(1);
+        throw error;
+    }
+}
+
 export async function validateGroupAuthorization(options = {}) {
     const env = options.env ?? process.env;
     for (const warning of startupWarnings(env)) {
@@ -361,10 +393,12 @@ export { app };
 // pathToFileURL matches import.meta.url on Windows (file:///C:/...) and Linux.
 /* c8 ignore start */
 if (isDirectRun(import.meta.url, process.argv[1])) {
-    validateGroupAuthorization().then(() => {
-        app.listen(port, () => {
-            console.log(`Server running at http://localhost:${port}`);
+    validateGroupAuthorization()
+        .then(() => validateHelpDocs())
+        .then(() => {
+            app.listen(port, () => {
+                console.log(`Server running at http://localhost:${port}`);
+            });
         });
-    });
 }
 /* c8 ignore stop */

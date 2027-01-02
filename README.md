@@ -82,7 +82,8 @@ Required environment variables:
 | `RATE_LIMIT_FULL_EXPORT_MAX` | Max full data ZIP exports per signed-in user per window (default `2`) |
 | `RATE_LIMIT_FULL_EXPORT_WINDOW_MS` | Per-user full export rate limit window in ms (default `3600000`) |
 | `FULL_EXPORT_AUDIT_FAIL_OPEN` | When `true`, audit sink failures log `WARNING` and exports proceed; default `false` (fail-closed) |
-| `AI_DAILY_MAX_TOKENS` | Per-instance rolling UTC-day token cap for AI endpoints (default `500000`) |
+| `AI_HELP_ENABLED` | When `true`, enables `POST /help/ask` (default `false`) |
+| `AI_DAILY_MAX_TOKENS` | Per-instance rolling UTC-day token cap shared by help and interpret (default `20000000`) |
 | `AI_DAILY_MAX_COST_USD` | Per-instance rolling UTC-day USD cost cap for AI endpoints (default `5.00`) |
 
 > **Note**: In Cloud Run, Application Default Credentials are used automatically. A Directory failure there is `503`. Locally, the API prefers `GOOGLE_SERVICE_ACCOUNT_EMAIL` / `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` so a developer's `gcloud` user ADC (which often fails Directory API with expired reauth) does not hide Workspace group membership. If local Directory credentials are missing or unusable, authentication continues with no roles. Leave `AUTHZ_ROLE_FULL_GROUPS` unset for that local path; data routes then proceed to CouchDB.

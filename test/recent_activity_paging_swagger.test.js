@@ -20,8 +20,8 @@ function param(operation, name) {
 describe('GET /recent-activity OpenAPI paging', () => {
     it('registers RecentActivityList and keeps version 2.3.1', () => {
         const packageJson = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
-        expect(packageJson.version).to.equal('2.3.1');
-        expect(specs.info.version).to.equal('2.3.1');
+        expect(packageJson.version).to.equal('2.4.0');
+        expect(specs.info.version).to.equal('2.4.0');
 
         const list = specs.components?.schemas?.RecentActivityList;
         expect(list, 'RecentActivityList').to.be.an('object');

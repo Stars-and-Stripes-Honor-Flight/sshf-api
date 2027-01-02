@@ -349,7 +349,8 @@ gcloud run services describe sshf-api --region us-central1 --project sshf-api-de
   | `VERTEX_LOCATION` | `global` | Vertex AI location (`global` or region) |
   | `VERTEX_MODEL` | `gemini-3.1-flash-lite` | Vertex AI Gemini model ID |
   | `VERTEX_TIMEOUT_MS` | `15000` | Vertex AI request timeout in ms |
-  | `AI_DAILY_MAX_TOKENS` | `500000` | Per-instance rolling UTC-day AI token cap |
+  | `AI_HELP_ENABLED` | `false` | Enables in-app help Q&A (`POST /help/ask`) |
+  | `AI_DAILY_MAX_TOKENS` | `20000000` | Per-instance rolling UTC-day AI token cap (shared by help and interpret) |
   | `AI_DAILY_MAX_COST_USD` | `5.00` | Per-instance rolling UTC-day AI USD cost cap |
 
   Limits are **per Cloud Run instance** (in-memory store). Worst-case effective

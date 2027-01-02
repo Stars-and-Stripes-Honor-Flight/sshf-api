@@ -32,7 +32,7 @@ describe('AI daily budget cap utility', () => {
         const warn = sinon.stub(console, 'warn');
 
         expect(readAiBudgetConfig({})).to.deep.equal({
-            maxTokens: 500000,
+            maxTokens: 20000000,
             maxCostUsd: 5
         });
         expect(warn.called).to.equal(false);
@@ -50,7 +50,7 @@ describe('AI daily budget cap utility', () => {
             AI_DAILY_MAX_COST_USD: '-1.5'
         });
         expect(fallback).to.deep.equal({
-            maxTokens: 500000,
+            maxTokens: 20000000,
             maxCostUsd: 5
         });
         expect(warn.callCount).to.equal(2);

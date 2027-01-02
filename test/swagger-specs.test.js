@@ -356,6 +356,24 @@ describe('OpenAPI spec generation', () => {
             'POST /review/applications',
             'GET /user/permissions'
         ]);
+        // Help routes use requireAccess, not ROUTE_PERMISSIONS. Mirror HELP_ROUTES
+        // in test/route_permissions.test.js, using OpenAPI path parameters.
+        const helpOperations = new Set([
+            'POST /help/ask',
+            'GET /help/docs',
+            'GET /help/docs/{slug}',
+            'GET /help/assets/{file}'
+        ]);
+        for (const key of helpOperations) {
+            const space = key.indexOf(' ');
+            const method = key.slice(0, space).toLowerCase();
+            const path = key.slice(space + 1);
+            const operation = specs.paths[path]?.[method];
+            expect(operation, `missing OpenAPI help operation ${key}`).to.be.an('object');
+            expect(operation.security, key).to.deep.equal([{ GoogleAuth: [] }]);
+            expect(operation['x-required-permission'], key).to.equal(undefined);
+            expect(operation.responses, key).to.have.property('403');
+        }
         for (const [path, methods] of Object.entries(specs.paths)) {
             for (const [method, operation] of Object.entries(methods)) {
                 if (!operation || typeof operation !== 'object' || !operation.responses) {
@@ -363,6 +381,10 @@ describe('OpenAPI spec generation', () => {
                 }
                 const key = `${method.toUpperCase()} ${path}`;
                 if (publicOperations.has(key)) {
+                    expect(operation['x-required-permission'], key).to.equal(undefined);
+                    continue;
+                }
+                if (helpOperations.has(key)) {
                     expect(operation['x-required-permission'], key).to.equal(undefined);
                     continue;
                 }
@@ -420,7 +442,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('documents possible matches for an application under review', () => {
-        expect(specs.info.version).to.equal('2.3.1');
+        expect(specs.info.version).to.equal('2.4.0');
 
         const operation = specs.paths['/review/applications/{id}/possible-matches']?.get;
         expect(operation, 'missing GET /review/applications/{id}/possible-matches').to.be.an('object');
@@ -565,7 +587,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('documents GET /dashboard in 2.1.0 with Dashboard and records:read', () => {
-        expect(specs.info.version).to.equal('2.3.1');
+        expect(specs.info.version).to.equal('2.4.0');
 
         const operation = specs.paths['/dashboard']?.get;
         expect(operation, 'missing GET /dashboard').to.be.an('object');
@@ -630,7 +652,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('documents structured search under 2.1.0 with records:read and the three schemas', () => {
-        expect(specs.info.version).to.equal('2.3.1');
+        expect(specs.info.version).to.equal('2.4.0');
 
         function schemaNamed(name) {
             const schema = specs.components?.schemas?.[name];
@@ -776,7 +798,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('documents offset, type, and lastname on GET /review/applications and keeps limit at 1-100', () => {
-        expect(specs.info.version).to.equal('2.3.1');
+        expect(specs.info.version).to.equal('2.4.0');
 
         const operation = specs.paths['/review/applications']?.get;
         expect(operation, 'missing GET /review/applications').to.be.an('object');
@@ -813,7 +835,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('redefines ReviewApplicationList total_rows and offset and adds has_more', () => {
-        expect(specs.info.version).to.equal('2.3.1');
+        expect(specs.info.version).to.equal('2.4.0');
 
         const schema = specs.components?.schemas?.ReviewApplicationList;
         expect(schema, 'missing schema ReviewApplicationList').to.be.an('object');
@@ -835,7 +857,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('documents GET /review/applications/counts with ReviewApplicationCounts', () => {
-        expect(specs.info.version).to.equal('2.3.1');
+        expect(specs.info.version).to.equal('2.4.0');
 
         const operation = specs.paths['/review/applications/counts']?.get;
         expect(operation, 'missing GET /review/applications/counts').to.be.an('object');
@@ -872,7 +894,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('documents veterans, guardians, and crew seat counts on GET /flights', () => {
-        expect(specs.info.version).to.equal('2.3.1');
+        expect(specs.info.version).to.equal('2.4.0');
 
         const operation = specs.paths['/flights']?.get;
         expect(operation, 'missing GET /flights').to.be.an('object');
@@ -920,7 +942,7 @@ describe('OpenAPI spec generation', () => {
     });
 
     it('documents POST /search/interpret and SearchCatalog.features under 2.3.1 with synthetic examples', () => {
-        expect(specs.info.version).to.equal('2.3.1');
+        expect(specs.info.version).to.equal('2.4.0');
 
         const operation = specs.paths['/search/interpret']?.post;
         expect(operation, 'missing POST /search/interpret').to.be.an('object');
@@ -962,7 +984,7 @@ describe('OpenAPI spec generation', () => {
     it('documents POST /exports/full as an exports:admin ZIP download under 2.3.1', () => {
         const operation = specs.paths['/exports/full']?.post;
         expect(operation, 'missing POST /exports/full').to.be.an('object');
-        expect(specs.info.version).to.equal('2.3.1');
+        expect(specs.info.version).to.equal('2.4.0');
         expect(operation.tags).to.include('Exports');
         expect(operation['x-required-permission']).to.equal('exports:admin');
         expect(operation.security).to.deep.equal([{ GoogleAuth: [] }]);

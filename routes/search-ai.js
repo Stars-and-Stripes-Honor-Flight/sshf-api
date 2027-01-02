@@ -2,10 +2,8 @@ import { buildSearchCatalog } from '../models/search_catalog.js';
 import { SearchInterpretRequest } from '../models/search_interpret_request.js';
 import { buildSearchInterpretResult } from '../models/search_interpret_result.js';
 import { logAiAuditEvent } from '../utils/ai_audit.js';
-import { createAiBudget, estimateCostUsd } from '../utils/ai_budget.js';
+import { estimateCostUsd, getSharedAiBudget } from '../utils/ai_budget.js';
 import { interpretSearchQuestion, VertexAiError } from '../utils/vertex_ai.js';
-
-const defaultBudget = createAiBudget();
 
 /**
  * Return true when AI search interpretation is enabled via env flag.
@@ -22,12 +20,12 @@ export function isAiInterpretEnabled(env = process.env) {
  */
 export function createPostSearchInterpret(deps = {}) {
     const interpretQuestion = deps.interpretQuestion ?? interpretSearchQuestion;
-    const budget = deps.budget ?? defaultBudget;
     const auditLog = deps.auditLog ?? logAiAuditEvent;
     const now = deps.now ?? (() => Date.now());
     const getEnv = () => deps.env ?? process.env;
 
     return async function postSearchInterpret(req, res) {
+        const budget = deps.budget ?? getSharedAiBudget();
         if (!isAiInterpretEnabled(getEnv())) {
             return res.status(404).json({ error: 'AI search interpretation is not enabled' });
         }

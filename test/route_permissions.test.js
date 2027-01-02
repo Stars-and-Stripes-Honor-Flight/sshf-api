@@ -15,6 +15,13 @@ const PUBLIC_ROUTES = new Set([
     'GET /user/permissions'
 ]);
 
+const HELP_ROUTES = new Set([
+    'POST /help/ask',
+    'GET /help/docs',
+    'GET /help/docs/:slug',
+    'GET /help/assets/:file'
+]);
+
 const ROLE_ENV = {
     AUTHZ_ROLE_READ_GROUPS: 'sshf_app_dev_read_access@starsandstripeshonorflight.org',
     AUTHZ_ROLE_WRITE_GROUPS: 'sshf_app_dev_write_access@starsandstripeshonorflight.org',
@@ -159,6 +166,9 @@ describe('Phase 3 route permissions', () => {
                     expect(names, route.key).to.not.include('requirePermission');
                     continue;
                 }
+                if (HELP_ROUTES.has(route.key)) {
+                    continue;
+                }
 
                 const { names, authIndex, gate } = permissionGate(route);
                 expect(authIndex, `${route.key} authenticate`).to.be.at.least(0);
@@ -172,6 +182,9 @@ describe('Phase 3 route permissions', () => {
             }
             for (const key of PUBLIC_ROUTES) {
                 expect(seen.has(key), `missing public route ${key}`).to.equal(true);
+            }
+            for (const key of HELP_ROUTES) {
+                expect(seen.has(key), `missing help route ${key}`).to.equal(true);
             }
         });
 
@@ -208,7 +221,8 @@ describe('Phase 3 route permissions', () => {
                 const dataRoutes = mounted.filter((route) => route.key !== 'GET /openapi.json');
                 // #172 adds GET /search/catalog and POST /search/structured; #174 adds POST /search/interpret.
                 // #85 adds POST /exports/full.
-                expect(dataRoutes).to.have.length(73);
+                // #250 adds POST /help/ask, GET /help/docs, GET /help/docs/:slug, and GET /help/assets/:file.
+                expect(dataRoutes).to.have.length(77);
                 for (const route of dataRoutes) {
                     expect(['authenticate', 'authenticateIntake'], route.key).to.include(route.name);
                 }
@@ -322,7 +336,9 @@ describe('Phase 3 route permissions', () => {
     });
 
     describe('role behavior', () => {
-        const protectedRoutes = listRoutes().filter((route) => !PUBLIC_ROUTES.has(route.key));
+        const protectedRoutes = listRoutes().filter((route) => (
+            !PUBLIC_ROUTES.has(route.key) && !HELP_ROUTES.has(route.key)
+        ));
 
         beforeEach(() => {
             delete process.env.K_SERVICE;
@@ -775,6 +791,79 @@ describe('Phase 3 route permissions', () => {
             expect(isRateLimitLayer({ handle: route.stack[2].handle, route: null })).to.equal(true);
             expect(route.stack[3].handle).to.equal(dbSession);
             expect(route.stack[4].handle.name).to.equal('exportFullData');
+        });
+    });
+
+    describe('help routes', () => {
+        const originalDevOverride = process.env.AUTHZ_DEV_OVERRIDE_ROLES;
+
+        beforeEach(() => {
+            delete process.env.K_SERVICE;
+            delete process.env.AUTHZ_DEV_OVERRIDE_ROLES;
+            Object.assign(process.env, ROLE_ENV);
+        });
+
+        afterEach(() => {
+            if (originalDevOverride === undefined) {
+                delete process.env.AUTHZ_DEV_OVERRIDE_ROLES;
+            } else {
+                process.env.AUTHZ_DEV_OVERRIDE_ROLES = originalDevOverride;
+            }
+        });
+
+        it('mounts the four help routes directly with authenticate then requireAccess', async () => {
+            let requireAccess;
+            try {
+                ({ requireAccess } = await import('../utils/auth.js'));
+            } catch (error) {
+                expect.fail(`requireAccess is not implemented (${error.message})`);
+            }
+            expect(requireAccess, 'requireAccess').to.be.a('function');
+
+            for (const key of HELP_ROUTES) {
+                const route = listRoutes().find((item) => item.key === key);
+                expect(route, `${key} is mounted`).to.exist;
+                const names = route.stack.map((layer) => layer.handle.name);
+                expect(names[0], key).to.equal('authenticate');
+                expect(names[1], key).to.equal('requireAccess');
+                expect(route.stack.some((layer) => layer.handle === dbSession), key).to.equal(false);
+                expect(route.stack.some((layer) => layer.handle === reviewDbSession), key).to.equal(false);
+                expect(PUBLIC_ROUTES.has(key), key).to.equal(false);
+            }
+        });
+
+        it('mounts aiRateLimiter immediately after requireAccess on POST /help/ask', () => {
+            const route = listRoutes().find((item) => item.key === 'POST /help/ask');
+            expect(route, 'POST /help/ask is mounted').to.exist;
+            const names = route.stack.map((layer) => layer.handle.name);
+            expect(names[0]).to.equal('authenticate');
+            expect(names[1]).to.equal('requireAccess');
+            expect(isRateLimitLayer({ handle: route.stack[2].handle, route: null })).to.equal(true);
+            expect(names.at(-1)).to.equal('postHelpAsk');
+            expect(route.stack.some((layer) => layer.handle === dbSession)).to.equal(false);
+        });
+
+        it('allows every role and rejects a user with no role on all four help routes', () => {
+            for (const key of HELP_ROUTES) {
+                const route = listRoutes().find((item) => item.key === key);
+                expect(route, `${key} is mounted`).to.exist;
+
+                for (const role of ['READ', 'WRITE', 'FULL', 'MEDICAL', 'REVIEW']) {
+                    const allowed = invokeGate(route, userFor([role]));
+                    expect(allowed.nextCalled, `${role} ${key}`).to.equal(true);
+                    expect(allowed.res.statusCode, `${role} ${key}`).to.equal(null);
+                }
+
+                const none = invokeGate(route, {
+                    authorizationRoles: [],
+                    permissions: []
+                });
+                expect(none.nextCalled, key).to.equal(false);
+                expect(none.res.statusCode, key).to.equal(403);
+                expect(none.res.body, key).to.deep.equal({
+                    message: 'Forbidden: Account not permitted'
+                });
+            }
         });
     });
 

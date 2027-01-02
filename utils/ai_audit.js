@@ -26,6 +26,15 @@ export function logAiAuditEvent(payload = {}, options = {}) {
         latencyMs: Number.isFinite(payload.latencyMs) ? payload.latencyMs : 0
     };
 
+    if (entry.event === 'ai_help_ask') {
+        entry.cachedTokens = Number.isFinite(payload.cachedTokens) ? payload.cachedTokens : 0;
+        if (typeof payload.currentRoute === 'string' && payload.currentRoute.length > 0) {
+            entry.currentRoute = payload.currentRoute;
+        }
+        entry.sourceCount = Number.isFinite(payload.sourceCount) ? payload.sourceCount : 0;
+        entry.linkCount = Number.isFinite(payload.linkCount) ? payload.linkCount : 0;
+    }
+
     log(JSON.stringify(entry));
     return entry;
 }
