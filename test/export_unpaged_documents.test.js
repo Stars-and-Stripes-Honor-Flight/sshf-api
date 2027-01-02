@@ -32,11 +32,17 @@
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { expect } from 'chai';
 import { app } from '../index.js';
 import { exportFlightCsv, exportCallCenterFollowUpCsv } from '../routes/exports.js';
 import { requirePermission } from '../utils/auth.js';
 import { permissionsForRoles } from '../utils/permissions.js';
+import {
+    baseLimiterOptions,
+    readRateLimitConfig,
+    userRateLimitKey
+} from '../utils/rate_limit.js';
 import { UNASSIGNED_FLIGHT_NAME } from '../models/flight.js';
 import { VIEW_PAGE_SIZE } from '../utils/exact_view.js';
 
@@ -490,6 +496,17 @@ describe('unpaged roster and call-center exports', () => {
             req.dbCookie = 'AuthSession=test-cookie';
             next();
         });
+        const rlConfig = readRateLimitConfig();
+        if (!rlConfig.disabled) {
+            exportApp.use(
+                rateLimit({
+                    ...baseLimiterOptions(rlConfig, 'user'),
+                    windowMs: rlConfig.user.windowMs,
+                    limit: rlConfig.user.max,
+                    keyGenerator: (req) => userRateLimitKey(req)
+                })
+            );
+        }
         const gate = requirePermission('exports:read');
         exportApp.get('/exports/flight', gate, (req, res, next) => {
             Promise.resolve(exportFlightCsv(req, res)).catch(next);
